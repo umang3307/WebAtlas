@@ -95,7 +95,7 @@ class LLMClient:
         if resp.status_code >= 400:
             raise LLMError(f"model returned HTTP {resp.status_code}: {resp.text[:200]}")
         try:
-            return resp.json()["choices"][0]["message"]["content"]
+            return resp.json()["choices"][0]["message"]["content"] or ""
         except (KeyError, IndexError, ValueError) as exc:
             raise LLMError(f"unexpected response from the model: {exc}") from exc
 
@@ -111,6 +111,9 @@ class LLMClient:
             raise LLMError(f"embedding endpoint returned HTTP {resp.status_code}")
         try:
             data = resp.json()["data"]
+            # Sort by the returned index so vectors line up with the inputs even if the server
+            # returns them out of order.
+            data = sorted(data, key=lambda item: item.get("index", 0))
             return [item["embedding"] for item in data]
         except (KeyError, ValueError) as exc:
             raise LLMError(f"unexpected embedding response: {exc}") from exc

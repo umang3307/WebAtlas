@@ -181,6 +181,28 @@ def test_index_with_model_sets_kind_and_classifies(db):
         cat = conn.execute(select(DocumentRow.category).where(DocumentRow.id == 1)).scalar()
     assert cat == "financial"
 
+def test_index_offline_when_embeddings_unavailable(db):
+    # Server is up (/models ok) but the embeddings endpoint fails: index offline from the start,
+    # not a mixed or errored index.
+    sid = _seed(db, docs=[BUDGET, POLICY])
+    AiIndexer(db, sid, client=make_client(error_handler), classify=False).run()
+    scan = db.get_scan(sid)
+    assert scan["ai_status"] == "done"
+    assert scan["embed_kind"] == "offline"
+    assert scan["chunks"] >= 2
+
+def test_index_aborts_cleanly_if_model_dies_midrun(db):
+    # Embeddings work for the probe and first document, then fail: the index must abort with an
+    # error (never mix model and offline vectors), and drop the partial index.
+    from .fake_llm import flaky_embed_handler
+    sid = _seed(db, docs=[BUDGET, POLICY])
+    AiIndexer(db, sid, client=make_client(flaky_embed_handler(fail_after=2)), classify=False).run()
+    scan = db.get_scan(sid)
+    assert scan["ai_status"] == "error"
+    assert scan["chunks"] == 0        # partial index dropped
+    # And it can't be queried in that state.
+    assert rag.answer(db, sid, "anything?", client=make_client()).mode in ("not_indexed", "model_mismatch")
+
 def test_index_no_content_is_error(db):
     db.create_scan("empty", "http://x", [], {}, "2026-01-01T00:00:00Z")
     AiIndexer(db, "empty", client=None).run()
@@ -229,6 +251,17 @@ def test_answer_model_mismatch(db):
     AiIndexer(db, sid, client=make_client(), classify=False).run()
     ans = rag.answer(db, sid, "how much for roads?", client=None)
     assert ans.mode == "model_mismatch"
+
+def test_answer_model_index_queried_while_model_flaky(db):
+    # Index built with a working model, then queried with a client that is reachable (/models ok)
+    # but whose embeddings endpoint fails: must report a mismatch, not silently-wrong results.
+    sid = _seed(db, docs=[BUDGET])
+    AiIndexer(db, sid, client=make_client(), classify=False).run()
+    assert db.get_scan(sid)["embed_kind"] == "model"
+    ans = rag.answer(db, sid, "how much for roads?", client=make_client(error_handler))
+    assert ans.mode == "model_mismatch"
+    assert not ans.citations
+
 
 def test_answer_empty_question(db):
     sid = _seed(db, docs=[BUDGET])

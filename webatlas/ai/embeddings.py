@@ -90,17 +90,29 @@ def _normalize(vec: list[float]) -> list[float]:
 
 class Embedder:
     """Uses the LLM client's embedding endpoint when it works; otherwise the offline embedder.
-    Falls back per batch, so a model that goes away mid-run doesn't break indexing."""
 
-    def __init__(self, client: LLMClient | None = None, force_offline: bool = False):
+    By default it falls back per batch, which is right for one-off queries. For *indexing*, pass
+    strict=True: every vector in an index must share one dimension, so a model that blips mid-run
+    must not silently drop to offline vectors (that would mix dimensions and break retrieval).
+    In strict model mode a failure raises instead, so the caller can fail the index cleanly."""
+
+    def __init__(self, client: LLMClient | None = None, force_offline: bool = False,
+                 strict: bool = False):
         self.client = client
         self.force_offline = force_offline or client is None
+        self.strict = strict
         self.using_model = False
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         if not texts:
             return []
         if not self.force_offline:
+            if self.strict:
+                vectors = self.client.embed(texts)   # may raise LLMError — caller handles it
+                if not vectors or len(vectors) != len(texts):
+                    raise LLMError("embedding model returned an unexpected number of vectors")
+                self.using_model = True
+                return [_normalize(v) for v in vectors]
             try:
                 vectors = self.client.embed(texts)
                 if vectors and len(vectors) == len(texts):
