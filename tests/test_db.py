@@ -67,6 +67,22 @@ def test_passive_scan_can_be_disabled(tmp_path):
     assert db.all_security("s1") == []
 
 
+def test_recon_items_stored_and_deduped(tmp_path):
+    db = Database(tmp_path / "s.db")
+    asyncio.run(crawl_to_db(db, FakeSite()))
+    recon = db.all_recon("s1")
+    assert recon
+    assert all(r["count"] >= 1 for r in recon)
+    counts = db.recon_kind_counts("s1")
+    assert sum(counts.values()) == len(recon)
+
+
+def test_recon_can_be_disabled(tmp_path):
+    db = Database(tmp_path / "s.db")
+    asyncio.run(crawl_to_db(db, FakeSite(), recon=False))
+    assert db.all_recon("s1") == []
+
+
 def test_crawl_result_keeps_counts_not_lists_with_a_db_sink(tmp_path):
     db = Database(tmp_path / "s.db")
     _crawler, result = asyncio.run(crawl_to_db(db, FakeSite()))
@@ -125,15 +141,22 @@ def test_interrupted_scan_resumes_without_refetching(tmp_path):
     result2 = asyncio.run(crawler2.crawl([ROOT], resume=resume))
     run2_gets = {u for m, u in site.requests if m == "GET"}
 
-    # A full crawl from scratch, for comparison.
+    # A full crawl from scratch, for comparison (capture its fetches too).
+    full_site = FakeSite()
     full_db = Database(tmp_path / "full.db")
-    _c, full = asyncio.run(crawl_to_db(full_db, FakeSite(), scan_id="full"))
+    _c, full = asyncio.run(crawl_to_db(full_db, full_site, scan_id="full"))
+    full_gets = [u for m, u in full_site.requests if m == "GET"]
 
-    assert db.count(PageRow, "r1") == full.pages_count
-    assert db.count(DocumentRow, "r1") == full.documents_count
+    assert db.count(PageRow, "r1") == full.pages_count          # no page recorded twice
+    assert db.count(DocumentRow, "r1") == full.documents_count  # no document recorded twice
     assert result2.pages_count == full.pages_count
-    # Pages already crawled in run 1 are never fetched again in run 2 (robots.txt may be, that's fine).
-    assert pages_done_in_run1 & run2_gets == set()
+    # Pages completed in run 1 aren't crawled again in run 2 — except one that is only ever reached
+    # as a redirect target (/old-notices -> /notices): the HTTP client follows the redirect, but the
+    # page is not re-recorded (guaranteed by the no-duplicate counts above).
+    redirect_targets = {"http://college.test/notices"}
+    assert (pages_done_in_run1 & run2_gets) - redirect_targets == set()
+    # Resuming does strictly less fetching than crawling from scratch.
+    assert len(run2_gets) < len(full_gets)
 
 
 def test_resume_continues_counters(tmp_path):

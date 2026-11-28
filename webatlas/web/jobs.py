@@ -469,6 +469,10 @@ class ScanManager:
         for r in security:
             r.pop("scan_id", None)
         security_counts = self.db.security_severity_counts(scan_id)
+        recon = self.db.all_recon(scan_id)
+        for r in recon:
+            r.pop("scan_id", None)
+        recon_counts = self.db.recon_kind_counts(scan_id)
 
         # Analysis fields always come from the scan row (the analyzer writes them there).
         arow = self.db.get_scan(scan_id)
@@ -497,6 +501,7 @@ class ScanManager:
             "indexable": analysis["analyzed"] > 0 and analysis["status"] != "running",
             "summary": summary, "analysis": analysis,
             "security": security, "security_counts": security_counts,
+            "recon": recon, "recon_counts": recon_counts,
             "events": events, "events_total": events_total,
             "documents": docs, "pages": pages, "issues": issues, "findings": findings,
         }

@@ -97,6 +97,8 @@ def crawl(
     _print_summary(result)
     if config.passive_scan and result.security:
         _print_security(result.security)
+    if config.recon and result.recon:
+        _print_recon(result.recon)
     analyze = analyze or classify     # classification is built on the analysis pass
     findings, texts = _analyze(result, config, want_text=classify) if analyze and result.documents else ([], {})
     if analyze:
@@ -189,6 +191,26 @@ def _print_classifications(rows: list[dict]) -> None:
     for r in sorted(rows, key=lambda r: r["category"]):
         table.add_row(f"[cyan]{r['category']}[/cyan]", r["url"], r["summary"])
     console.print(table)
+
+
+def _print_recon(recon) -> None:
+    """Print passive recon: detected technologies and extracted endpoints."""
+    order = ["tech", "endpoint", "subdomain", "wayback"]
+    label = {"tech": "Technology", "endpoint": "Endpoint", "subdomain": "Subdomain", "wayback": "Archived URL"}
+    kinds: dict[str, int] = {}
+    for r in recon:
+        kinds[r.kind] = kinds.get(r.kind, 0) + 1
+    parts = [f"{label.get(k, k)}: {kinds[k]}" for k in order if kinds.get(k)]
+    console.print(f"\n[bold]{len(recon)} recon items[/bold] — " + ", ".join(parts))
+    tech = sorted((r for r in recon if r.kind == "tech"), key=lambda r: r.category)
+    if tech:
+        table = Table(show_lines=False, header_style="bold", title="Technologies")
+        table.add_column("Category", width=12)
+        table.add_column("Name", overflow="fold")
+        table.add_column("Detail", overflow="fold")
+        for r in tech:
+            table.add_row(f"[cyan]{r.category}[/cyan]", r.name, r.detail)
+        console.print(table)
 
 
 def _print_security(security) -> None:

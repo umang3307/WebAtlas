@@ -60,6 +60,9 @@ def test_full_scan_flow(client):
     # Passive security findings are in the snapshot, deduplicated with counts.
     assert data["security"] and any(s["rule"] == "missing-csp" for s in data["security"])
     assert data["security_counts"].get("medium", 0) >= 1
+    # Passive recon is in the snapshot too (endpoints from the fake site's pages).
+    assert "recon" in data and "recon_counts" in data
+    assert any(r["kind"] == "endpoint" for r in data["recon"])
 
 
 def test_cursors_return_only_new_items(client):
