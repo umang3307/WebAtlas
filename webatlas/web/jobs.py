@@ -34,6 +34,7 @@ MAX_EVENTS = 4000            # activity feed entries kept per scan
 MAX_RUNNING = 3              # scans allowed at the same time
 MAX_ANALYSES = 2            # document analyses allowed at the same time
 MAX_INDEXES = 2             # AI indexing jobs allowed at the same time
+MAX_OSINT = 2               # OSINT lookups allowed at the same time
 KEEP_FINISHED_IN_MEMORY = 5  # older finished scans are served from the database
 DEFAULT_TIME_LIMIT = 600.0   # seconds, when the request doesn't set one
 ANALYSIS_TIME_LIMIT = 1800.0  # 30 min default cap on a document analysis
@@ -178,19 +179,37 @@ class AiIndexJob:
             self.events_dropped += trim
 
 
+class OsintJob:
+    """A one-shot OSINT recon run (crt.sh subdomains + Wayback URLs). Status lives here; the recon
+    items go to the database."""
+
+    def __init__(self, scan_id: str):
+        self.id = scan_id
+        self.status = "running"
+        self.started_mono = time.monotonic()
+        self.found = 0
+        self.thread: threading.Thread | None = None
+        self._stop = False
+
+    def request_stop(self) -> None:
+        self._stop = True
+
+
 class ScanManager:
     def __init__(self, db: Database, allow_private: bool = False,
                  transport: httpx.AsyncBaseTransport | None = None, resolver: Resolver = default_resolver,
-                 llm_client: LLMClient | None = None):
+                 llm_client: LLMClient | None = None, osint_transport=None):
         self.db = db
         self.allow_private = allow_private
         self.transport = transport      # tests inject a fake website here
         self.resolver = resolver
         self.llm_client = llm_client    # tests inject a fake model here; else built from env
+        self.osint_transport = osint_transport   # tests inject crt.sh/Wayback responses here
         self._llm_lock = threading.Lock()
         self.jobs: dict[str, ScanJob] = {}
         self.analyses: dict[str, AnalysisJob] = {}
         self.indexes: dict[str, AiIndexJob] = {}
+        self.osints: dict[str, OsintJob] = {}
         self._lock = threading.Lock()
 
     def _llm(self) -> LLMClient:
@@ -425,6 +444,66 @@ class ScanManager:
         info["available"] = client.available()
         return info
 
+    # ---------------------------------------------------------------- OSINT recon
+
+    def run_osint(self, scan_id: str) -> OsintJob | None:
+        with self._lock:
+            row = self.db.get_scan(scan_id)
+            if row is None:
+                return None
+            existing = self.osints.get(scan_id)
+            if existing and existing.status == "running":
+                return existing
+            running = sum(1 for o in self.osints.values() if o.status == "running")
+            if running >= MAX_OSINT:
+                raise TooManyScans("an OSINT lookup is already running; wait for it to finish")
+            job = OsintJob(scan_id)
+            self.osints[scan_id] = job
+        job.thread = threading.Thread(target=self._run_osint, args=(job, row), daemon=True,
+                                      name=f"osint-{scan_id}")
+        job.thread.start()
+        return job
+
+    def stop_osint(self, scan_id: str) -> bool:
+        job = self.osints.get(scan_id)
+        if not job or job.status != "running":
+            return False
+        job.request_stop()
+        return True
+
+    def _run_osint(self, job: OsintJob, row: dict) -> None:
+        from webatlas.recon.osint import fetch_subdomains, fetch_wayback
+        domain = row.get("url") or (row.get("seeds") or [""])[0]
+        try:
+            self.db.set_status(job.id, osint_status="running", osint_error="")
+            self.db.clear_recon(job.id, ("subdomain", "wayback"))
+            errors = []
+            with httpx.Client(transport=self.osint_transport, follow_redirects=True) as client:
+                sub = fetch_subdomains(domain, client)
+                if job._stop:
+                    raise RuntimeError("stopped")
+                wb = fetch_wayback(domain, client)
+            items = sub.items + wb.items
+            self.db.store_recon(job.id, items)
+            job.found = len(items)
+            if sub.error:
+                errors.append(sub.error)
+            if wb.error:
+                errors.append(wb.error)
+            error = "; ".join(errors)
+            # Done even with partial errors, as long as we got something; error only if nothing came back.
+            status = "done" if (items or not error) else "error"
+            job.status = status
+            self.db.set_status(job.id, osint_status=status, osint_error=error[:500])
+        except Exception as exc:
+            job.status = "error"
+            log.exception("OSINT recon for %s failed", job.id)
+            try:
+                self.db.set_status(job.id, osint_status="error",
+                                   osint_error=f"{type(exc).__name__}: {exc}"[:500])
+            except Exception:
+                log.exception("could not record OSINT failure for %s", job.id)
+
     # ---------------------------------------------------------------- reads
 
     def snapshot(self, scan_id: str, cursors: dict[str, int]) -> dict | None:
@@ -473,6 +552,7 @@ class ScanManager:
         for r in recon:
             r.pop("scan_id", None)
         recon_counts = self.db.recon_kind_counts(scan_id)
+        osint_job = self.osints.get(scan_id)
 
         # Analysis fields always come from the scan row (the analyzer writes them there).
         arow = self.db.get_scan(scan_id)
@@ -502,6 +582,11 @@ class ScanManager:
             "summary": summary, "analysis": analysis,
             "security": security, "security_counts": security_counts,
             "recon": recon, "recon_counts": recon_counts,
+            "osint": {
+                "status": arow["osint_status"] if arow else "none",
+                "error": arow["osint_error"] if arow else "",
+                "running": osint_job is not None and osint_job.status == "running",
+            },
             "events": events, "events_total": events_total,
             "documents": docs, "pages": pages, "issues": issues, "findings": findings,
         }
@@ -525,7 +610,11 @@ class ScanManager:
         index = self.indexes.get(scan_id)
         if index and index.status == "running":
             raise RuntimeError("stop the AI indexing before deleting the scan")
+        osint = self.osints.get(scan_id)
+        if osint and osint.status == "running":
+            raise RuntimeError("wait for the OSINT lookup to finish before deleting the scan")
         self.jobs.pop(scan_id, None)
         self.analyses.pop(scan_id, None)
         self.indexes.pop(scan_id, None)
+        self.osints.pop(scan_id, None)
         return self.db.delete_scan(scan_id)

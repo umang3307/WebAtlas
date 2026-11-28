@@ -93,6 +93,11 @@ pip install --no-deps -e .
   with versions when a header or tag exposes one) and to **extract endpoint paths** (API routes and app URLs
   found in markup and inline JavaScript, with static assets and documents filtered out). Deduplicated per host
   with a count; on by default.
+- **OSINT recon** (a button in the *Recon* tab, or `--osint` on the CLI) adds **subdomains** from
+  certificate-transparency logs ([crt.sh](https://crt.sh)) and **archived URLs** from the
+  [Wayback Machine](https://web.archive.org). This is the one recon feature that makes outbound
+  requests — to those public services, never to the target — so it is **opt-in**: you trigger it, and
+  it runs as a background job that fills in the Recon tab.
 - **Ask AI** (the *Ask AI* tab on an analysed scan) builds a searchable index of the documents' text and
   answers questions about them with citations back to the source files. It also labels each document with a
   category and one-line summary. It is **local-first**: with [Ollama](https://ollama.com) (or any
@@ -202,8 +207,9 @@ keep it that way when crawling sites you don't own.
 - [x] **Phase 3:** document analysis: metadata leaks, internal paths, emails, hard-coded secrets, confidential markers
 - [x] **Phase 4:** AI layer: local-first LLM client (Ollama by default), document classification, RAG Q&A with citations, offline fallback
 - [x] **Phase 5:** passive vulnerability scanning — security headers, cookies, disclosure, transport, mixed content (non-intrusive)
-- [~] **Phase 6:** extra reconnaissance — technology fingerprinting and endpoint extraction done; certificate-transparency subdomains and Wayback URLs next
+- [x] **Phase 6:** extra reconnaissance — technology fingerprinting, endpoint extraction, and OSINT (crt.sh subdomains, Wayback URLs)
 - [ ] **Shipping:** Docker Compose, docs, benchmarks, demo
+- [ ] **Later (opt-in):** active "I own this target" testing, behind an off-by-default flag; smart self-healing crawls
 - [ ] **Later (opt-in):** active "I own this target" testing, behind an off-by-default flag
 
 ## History

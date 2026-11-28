@@ -86,6 +86,9 @@ class Scan(Base):
     indexed_docs: Mapped[int] = mapped_column(Integer, default=0)
     chunks: Mapped[int] = mapped_column(Integer, default=0)
     embed_kind: Mapped[str] = mapped_column(String(16), default="")      # "model" or "offline"
+    # OSINT recon (Phase 6b): external lookups (crt.sh subdomains, Wayback URLs).
+    osint_status: Mapped[str] = mapped_column(String(16), default="none")  # none|running|done|error
+    osint_error: Mapped[str] = mapped_column(Text, default="")
 
 
 class PageRow(Base):
@@ -449,6 +452,19 @@ class Database:
                                 .where(ReconRow.scan_id == scan_id)
                                 .group_by(ReconRow.kind)).all()
         return {kind: int(n) for kind, n in rows}
+
+    def clear_recon(self, scan_id: str, kinds: tuple[str, ...]) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(delete(ReconRow).where(ReconRow.scan_id == scan_id, ReconRow.kind.in_(kinds)))
+
+    def store_recon(self, scan_id: str, items) -> None:
+        """Insert recon items (used by the one-shot OSINT job; caller clears the kinds first)."""
+        rows = [{"scan_id": scan_id, "kind": it.kind, "name": it.name, "category": it.category,
+                 "detail": it.detail, "host": it.host, "example_url": it.url, "count": 1}
+                for it in items]
+        if rows:
+            with self.engine.begin() as conn:
+                conn.execute(insert(ReconRow).prefix_with("OR IGNORE"), rows)
 
     # ---------------------------------------------------------------- AI layer
 
