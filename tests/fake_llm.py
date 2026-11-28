@@ -55,6 +55,31 @@ def error_handler(request: httpx.Request) -> httpx.Response:
     return httpx.Response(500, text="boom")
 
 
+def flaky_embed_handler(fail_after: int):
+    """A handler whose /embeddings succeeds `fail_after` times, then returns 500 — to simulate a
+    model that works at probe time but dies mid-index. /models and /chat stay fine."""
+    state = {"n": 0}
+
+    def h(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if request.method == "GET" and path.endswith("/models"):
+            return httpx.Response(200, json={"data": [{"id": "fake-model"}]})
+        body = json.loads(request.content or b"{}")
+        if path.endswith("/embeddings"):
+            state["n"] += 1
+            if state["n"] > fail_after:
+                return httpx.Response(500, text="model gone")
+            inputs = body.get("input", [])
+            if isinstance(inputs, str):
+                inputs = [inputs]
+            return httpx.Response(200, json={"data": [{"embedding": _embedding(t), "index": i}
+                                                      for i, t in enumerate(inputs)]})
+        if path.endswith("/chat/completions"):
+            return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+        return httpx.Response(404, json={"error": "not found"})
+    return h
+
+
 def make_client(handler_fn=handler) -> LLMClient:
     config = LLMConfig(url="http://fake/v1", model="fake-model", embed_model="fake-embed")
     return LLMClient(config, transport=httpx.MockTransport(handler_fn))

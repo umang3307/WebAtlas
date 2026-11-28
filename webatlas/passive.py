@@ -21,10 +21,12 @@ _RANK = {s: i for i, s in enumerate(SEVERITIES)}
 # Body is only skimmed for these cheap signals; cap how much we scan so a huge page can't stall us.
 _BODY_SCAN_LIMIT = 200_000
 _VERSION = re.compile(r"\d+\.\d+")
+# The {0,2000} bounds (instead of [^>]*) keep these linear on a hostile page — an attribute always
+# sits within a couple of thousand chars of its tag, so real matches are unaffected.
 _DIR_LISTING = re.compile(r"<title>\s*(?:index of /|directory listing for )", re.I)
-_HTTP_FORM = re.compile(r"<form\b[^>]*\baction\s*=\s*[\"']http://", re.I)
-_PASSWORD_INPUT = re.compile(r"<input\b[^>]*\btype\s*=\s*[\"']password[\"']", re.I)
-_MIXED = re.compile(r"<(?:script|link|img|iframe)\b[^>]*\b(?:src|href)\s*=\s*[\"']http://", re.I)
+_HTTP_FORM = re.compile(r"<form\b[^>]{0,2000}?\baction\s*=\s*[\"']http://", re.I)
+_PASSWORD_INPUT = re.compile(r"<input\b[^>]{0,2000}?\btype\s*=\s*[\"']password[\"']", re.I)
+_MIXED = re.compile(r"<(?:script|link|img|iframe)\b[^>]{0,2000}?\b(?:src|href)\s*=\s*[\"']http://", re.I)
 
 
 @dataclass(frozen=True)

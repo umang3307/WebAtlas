@@ -56,6 +56,11 @@ def retrieve(db: Database, scan_id: str, question: str, client: LLMClient | None
     if embedder is None:
         return []
     qvec = embedder.embed_one(question)
+    # If the index was built with a model but the model just failed, the embedder fell back to the
+    # offline vectors — which have a different dimension and won't match. Report a mismatch rather
+    # than return silently-wrong results.
+    if scan.get("embed_kind") == "model" and not embedder.using_model:
+        return None
     scored: list[tuple[float, Citation]] = []
     for row in db.all_chunks(scan_id):
         cid, doc_id, url, title, ordinal, text, blob = row
@@ -80,7 +85,11 @@ def answer(db: Database, scan_id: str, question: str, client: LLMClient | None =
                       text="This index was built with an embedding model that isn't reachable now. "
                            "Start the model, or rebuild the index while offline.")
 
-    hits = retrieve(db, scan_id, question, client, k) or []
+    hits = retrieve(db, scan_id, question, client, k)
+    if hits is None:   # model-built index, model unreachable at query time
+        return Answer(mode="model_mismatch",
+                      text="This index was built with an embedding model that isn't reachable now. "
+                           "Start the model, or rebuild the index while offline.")
     if not hits:
         return Answer(mode="retrieval_only", text="No relevant passages were found in the documents.")
 
