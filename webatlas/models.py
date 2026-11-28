@@ -54,6 +54,7 @@ class CrawlResult:
     failures: list[Failure] = field(default_factory=list)
     skipped_by_robots: list[str] = field(default_factory=list)
     security: list = field(default_factory=list)   # deduplicated passive security findings (_Rec)
+    recon: list = field(default_factory=list)       # deduplicated recon items (tech, endpoints)
     pages_count: int = 0
     documents_count: int = 0
     failures_count: int = 0
