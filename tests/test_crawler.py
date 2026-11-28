@@ -40,6 +40,17 @@ async def test_passive_scan_off_yields_no_security():
     assert result.security == []
 
 
+async def test_recon_items_in_result():
+    result, _ = await run(FakeSite())
+    assert result.recon            # the fake site exposes endpoint paths in its pages
+    assert all(it.count >= 1 for it in result.recon)
+
+
+async def test_recon_off_yields_nothing():
+    result, _ = await run(FakeSite(), recon=False)
+    assert result.recon == []
+
+
 async def test_finds_documents_by_every_signal():
     site = FakeSite()
     result, _ = await run(site)

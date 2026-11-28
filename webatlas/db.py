@@ -196,6 +196,22 @@ class SecurityRow(Base):
                       Index("ix_security_scan", "scan_id", "id"))
 
 
+class ReconRow(Base):
+    """A passive recon item (technology, endpoint, …), deduplicated per (scan, kind, name, host)."""
+    __tablename__ = "recon"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    scan_id: Mapped[str] = mapped_column(ForeignKey("scans.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(16))        # tech | endpoint | subdomain | wayback
+    name: Mapped[str] = mapped_column(Text)
+    category: Mapped[str] = mapped_column(String(24), default="")
+    detail: Mapped[str] = mapped_column(Text, default="")
+    host: Mapped[str] = mapped_column(String(255), default="")
+    example_url: Mapped[str] = mapped_column(Text, default="")
+    count: Mapped[int] = mapped_column(Integer, default=1)
+    __table_args__ = (UniqueConstraint("scan_id", "kind", "name", "host", name="uq_recon"),
+                      Index("ix_recon_scan", "scan_id", "id"))
+
+
 class FrontierRow(Base):
     """Every URL a crawl queued, and whether it was handled. Used only to resume."""
     __tablename__ = "frontier"
@@ -419,6 +435,21 @@ class Database:
                                 .group_by(SecurityRow.severity)).all()
         return {sev: int(n) for sev, n in rows}
 
+    # ------------------------------------------------- passive recon findings
+
+    def all_recon(self, scan_id: str) -> list[dict]:
+        with self.engine.connect() as conn:
+            rows = conn.execute(select(ReconRow).where(ReconRow.scan_id == scan_id)
+                                .order_by(ReconRow.id)).mappings().all()
+        return [dict(r) for r in rows]
+
+    def recon_kind_counts(self, scan_id: str) -> dict[str, int]:
+        with self.engine.connect() as conn:
+            rows = conn.execute(select(ReconRow.kind, func.count())
+                                .where(ReconRow.scan_id == scan_id)
+                                .group_by(ReconRow.kind)).all()
+        return {kind: int(n) for kind, n in rows}
+
     # ---------------------------------------------------------------- AI layer
 
     def store_content(self, rows: list[dict]) -> None:
@@ -532,6 +563,7 @@ class DbSink:
         self._done: list[tuple[str, str]] = []
         self._doc_types: dict[str, int] = {}
         self._security: dict[tuple[str, str], dict] = {}   # (rule, host) -> delta record
+        self._recon: dict[tuple[str, str, str], dict] = {}  # (kind, name, host) -> delta record
         self._sitemap_urls: int | None = None
         self._last_flush = time.monotonic()
         self.counters: dict = {}
@@ -547,9 +579,20 @@ class DbSink:
                                        "detail": finding.detail, "example_url": finding.url, "count": 1}
         self._maybe_flush()
 
+    def recon(self, item) -> None:
+        key = (item.kind, item.name, item.host)
+        with self._lock:
+            entry = self._recon.get(key)
+            if entry:
+                entry["count"] += 1
+            else:
+                self._recon[key] = {"category": item.category, "detail": item.detail,
+                                    "example_url": item.url, "count": 1}
+        self._maybe_flush()
+
     def _maybe_flush(self) -> None:
         pending = (len(self._pages) + len(self._docs) + len(self._issues) + len(self._queued)
-                   + len(self._done) + len(self._security))
+                   + len(self._done) + len(self._security) + len(self._recon))
         if pending >= self.batch_size or time.monotonic() - self._last_flush >= self.interval:
             self.flush()
 
@@ -599,6 +642,7 @@ class DbSink:
             self._pages, self._docs, self._issues, self._queued, self._done = [], [], [], [], []
             doc_types = dict(self._doc_types)
             security, self._security = self._security, {}
+            recon, self._recon = self._recon, {}
             sitemap_urls, self._sitemap_urls = self._sitemap_urls, None
             counters = dict(self.counters)
             self._last_flush = time.monotonic()
@@ -626,6 +670,15 @@ class DbSink:
                     conn.execute(insert(SecurityRow).values(
                         scan_id=self.scan_id, rule=rule, host=host, severity=e["severity"],
                         title=e["title"], detail=e["detail"], example_url=e["example_url"], count=e["count"]))
+            for (kind, name, host), e in recon.items():
+                res = conn.execute(update(ReconRow)
+                                   .where(ReconRow.scan_id == self.scan_id, ReconRow.kind == kind,
+                                          ReconRow.name == name, ReconRow.host == host)
+                                   .values(count=ReconRow.count + e["count"]))
+                if res.rowcount == 0:
+                    conn.execute(insert(ReconRow).values(
+                        scan_id=self.scan_id, kind=kind, name=name, host=host, category=e["category"],
+                        detail=e["detail"], example_url=e["example_url"], count=e["count"]))
             values = {**counters, **scan_values}
             if doc_types:
                 values["doc_types"] = json.dumps(doc_types)

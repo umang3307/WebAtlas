@@ -66,6 +66,7 @@
       ai: {}, asking: false,
       revealSecrets: false, revealedRows: new Set(),
       security: [], securityCounts: {},
+      recon: [], reconCounts: {},
     };
   }
 
@@ -417,6 +418,8 @@
     // Security findings are deduplicated and low-volume, so the snapshot sends the whole set.
     scan.security = data.security || [];
     scan.securityCounts = data.security_counts || {};
+    scan.recon = data.recon || [];
+    scan.reconCounts = data.recon_counts || {};
     for (const d of data.documents) scan.typeCounts.set(d.doc_type, (scan.typeCounts.get(d.doc_type) || 0) + 1);
     scan.events.push(...data.events);
     if (scan.events.length > 1500) scan.events.splice(0, scan.events.length - 1500);
@@ -448,6 +451,7 @@
     if ((data.findings && data.findings.length) || first || analysisChanged) changed.push("findings");
     if (first || aiChanged) changed.push("ask");
     if ((data.security && data.security.length) || first) changed.push("security");
+    if ((data.recon && data.recon.length) || first) changed.push("recon");
     if (statusChanged) changed.push("documents", "pages", "issues");   // empty-state wording depends on status
     if (changed.length) scheduleRender(changed);
 
@@ -577,6 +581,7 @@
       if (pendingParts.has("findings")) renderFindings();
       if (pendingParts.has("ask")) renderAsk();
       if (pendingParts.has("security")) renderSecurity();
+      if (pendingParts.has("recon")) renderRecon();
       pendingParts.clear();
     });
   }
@@ -807,6 +812,41 @@
     }
   }
 
+  /* --------------------------------------------------------- passive recon */
+
+  const RECON_LABEL = { tech: "Technology", endpoint: "Endpoint", subdomain: "Subdomain", wayback: "Archived URL" };
+  const RECON_ORDER = ["tech", "endpoint", "subdomain", "wayback"];
+
+  function renderRecon() {
+    const items = scan.recon || [];
+    const counts = scan.reconCounts || {};
+    $("countRecon").textContent = fmt(items.length);
+
+    const present = RECON_ORDER.filter((k) => (counts[k] || 0) > 0);
+    $("reconSummary").replaceChildren(...present.map((k) =>
+      el("span", { class: "sev-chip static" }, document.createTextNode(`${RECON_LABEL[k] || k}: ${fmt(counts[k])}`))));
+
+    const running = scan.status === "running";
+    const note = $("reconNote");
+    note.classList.toggle("running", running);
+    note.textContent = running ? "Fingerprinting technologies and collecting endpoints as pages are crawled…"
+      : (items.length ? "Passive recon only — read from pages already crawled, no extra requests." : "");
+
+    const ordered = [...items].sort((a, b) =>
+      RECON_ORDER.indexOf(a.kind) - RECON_ORDER.indexOf(b.kind) || b.count - a.count || a.name.localeCompare(b.name));
+    $("reconRows").replaceChildren(...ordered.map((it) => el("tr", {},
+      el("td", {}, el("span", { class: "recon-kind", text: RECON_LABEL[it.kind] || it.kind })),
+      el("td", {}, it.kind === "endpoint" && it.example_url
+        ? link(new URL(it.name, it.example_url).href, it.name, "cell-url")
+        : el("span", { class: "cell-title", text: it.name }),
+        it.count > 1 ? el("span", { class: "finding-count", text: `${fmt(it.count)}×` }) : null),
+      el("td", {}, el("span", { class: "recon-cat", text: it.category || "" })),
+      el("td", {}, el("span", { class: "finding-detail", text: it.detail || "" })))));
+
+    $("reconEmpty").textContent = items.length ? ""
+      : (running ? "Recon runs as pages are crawled." : "No technologies or endpoints detected in the pages crawled.");
+  }
+
   /* ---------------------------------------------------------------- ask AI */
 
   function renderAsk() {
@@ -941,7 +981,7 @@
 
   /* ---------------------------------------------------------------- tabs */
 
-  const TABS = ["documents", "pages", "findings", "security", "ask", "issues", "activity"];
+  const TABS = ["documents", "pages", "findings", "security", "recon", "ask", "issues", "activity"];
   function selectTab(name, focus = false) {
     for (const t of TABS) {
       const tab = $(`tab-${t}`), on = t === name;

@@ -482,3 +482,6 @@ a.cell-url:hover, a.cell-src:hover { color: var(--sea); text-decoration: underli
 
 .sev-chip.static { cursor: default; }
 .sev-chip.static:hover { background: transparent; }
+
+.recon-kind { font-weight: 600; color: var(--ink-soft); font-size: var(--step--1); }
+.recon-cat { color: var(--ink-soft); font-size: var(--step--1); }

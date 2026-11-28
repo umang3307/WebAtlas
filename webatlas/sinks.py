@@ -15,7 +15,10 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from webatlas.models import CrawlResult, Document, Failure, Page
-from webatlas.passive import SecFinding, _Rec
+from webatlas.passive import SecFinding
+from webatlas.passive import _Rec as _SecRec
+from webatlas.recon import ReconItem
+from webatlas.recon import _Rec as _ReconRec
 
 
 @dataclass(order=True)
@@ -60,6 +63,7 @@ class ResultSink(Protocol):
     def processed(self, item: QueueItem) -> None: ...
     def sitemap_done(self, urls: int) -> None: ...
     def security(self, finding: SecFinding) -> None: ...
+    def recon(self, item: ReconItem) -> None: ...
 
 
 class MemorySink:
@@ -67,7 +71,8 @@ class MemorySink:
 
     def __init__(self, result: CrawlResult):
         self.result = result
-        self._sec: dict[tuple[str, str], _Rec] = {}
+        self._sec: dict[tuple[str, str], _SecRec] = {}
+        self._recon: dict[tuple[str, str, str], _ReconRec] = {}
 
     def security(self, finding: SecFinding) -> None:
         key = (finding.rule, finding.host)
@@ -75,9 +80,19 @@ class MemorySink:
         if rec:
             rec.count += 1
         else:
-            self._sec[key] = _Rec(finding.rule, finding.severity, finding.title, finding.detail,
-                                  finding.host, finding.url)
+            self._sec[key] = _SecRec(finding.rule, finding.severity, finding.title, finding.detail,
+                                     finding.host, finding.url)
         self.result.security = list(self._sec.values())
+
+    def recon(self, item: ReconItem) -> None:
+        key = (item.kind, item.name, item.host)
+        rec = self._recon.get(key)
+        if rec:
+            rec.count += 1
+        else:
+            self._recon[key] = _ReconRec(item.kind, item.name, item.category, item.detail,
+                                         item.host, item.url)
+        self.result.recon = list(self._recon.values())
 
     def page(self, page: Page) -> None:
         self.result.pages.append(page)

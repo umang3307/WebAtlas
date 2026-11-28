@@ -32,6 +32,8 @@ from webatlas.extract import extract_page
 from webatlas.fetcher import Fetcher, FetchError, FetchResult
 from webatlas.models import CrawlResult, Document, Failure, Page
 from webatlas.passive import scan_response
+from webatlas.recon.endpoints import extract_endpoints
+from webatlas.recon.fingerprint import fingerprint
 from webatlas.render import Renderer, RenderUnavailable
 from webatlas.robots import RobotsCache
 from webatlas.safety import Resolver, UnsafeTargetError, default_resolver
@@ -42,6 +44,7 @@ from webatlas.urls import file_name, in_scope, looks_like_trap, normalize_url
 EventCallback = Callable[[dict], None]
 
 PAGE, DOC = "page", "doc"
+RECON_HTML_LIMIT = 500_000   # decode at most this much HTML for recon fingerprinting/endpoints
 
 
 def _under(count: int, limit: int | float | None) -> bool:
@@ -308,6 +311,12 @@ class Crawler:
             for finding in scan_response(final, response.status, response.headers,
                                          response.content_type, response.body, is_html=True):
                 self.sink.security(finding)
+        if cfg.recon:
+            html = response.body[:RECON_HTML_LIMIT].decode(response.charset or "utf-8", "replace")
+            for item in fingerprint(final, response.headers, html):
+                self.sink.recon(item)
+            for item in extract_endpoints(final, html):
+                self.sink.recon(item)
         self._emit("page", url=final, depth=item.depth, title=title, links=len(links), found_on=item.source_page,
                    documents=docs_here, pages_done=self.result.pages_count, max_pages=cfg.max_pages)
 

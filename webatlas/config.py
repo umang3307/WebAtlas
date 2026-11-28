@@ -46,6 +46,10 @@ class CrawlConfig:
     # requests, so it's on by default.
     passive_scan: bool = True
 
+    # Passive reconnaissance: fingerprint technologies and extract endpoint paths from each page's
+    # headers and HTML. Non-intrusive (no extra requests), on by default.
+    recon: bool = True
+
     # JavaScript fallback (needs the optional "render" extra + `playwright install chromium`).
     render_js: bool = False
     render_min_links: int = 3   # re-render a page with a browser if it has fewer links than this
