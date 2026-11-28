@@ -66,7 +66,7 @@
       ai: {}, asking: false,
       revealSecrets: false, revealedRows: new Set(),
       security: [], securityCounts: {},
-      recon: [], reconCounts: {},
+      recon: [], reconCounts: {}, osint: {},
     };
   }
 
@@ -420,6 +420,7 @@
     scan.securityCounts = data.security_counts || {};
     scan.recon = data.recon || [];
     scan.reconCounts = data.recon_counts || {};
+    scan.osint = data.osint || {};
     for (const d of data.documents) scan.typeCounts.set(d.doc_type, (scan.typeCounts.get(d.doc_type) || 0) + 1);
     scan.events.push(...data.events);
     if (scan.events.length > 1500) scan.events.splice(0, scan.events.length - 1500);
@@ -444,6 +445,9 @@
     const aiRunning = scan.ai.running || scan.ai.status === "running";
     const aiChanged = scan.prevAiStatus !== scan.ai.status;
     scan.prevAiStatus = scan.ai.status;
+    const osintRunning = scan.osint.running || scan.osint.status === "running";
+    const osintChanged = scan.prevOsintStatus !== scan.osint.status;
+    scan.prevOsintStatus = scan.osint.status;
     const changed = [];
     if (data.documents.length || first) changed.push("documents");
     if (data.pages.length || first) changed.push("pages");
@@ -451,11 +455,11 @@
     if ((data.findings && data.findings.length) || first || analysisChanged) changed.push("findings");
     if (first || aiChanged) changed.push("ask");
     if ((data.security && data.security.length) || first) changed.push("security");
-    if ((data.recon && data.recon.length) || first) changed.push("recon");
+    if ((data.recon && data.recon.length) || first || osintChanged) changed.push("recon");
     if (statusChanged) changed.push("documents", "pages", "issues");   // empty-state wording depends on status
     if (changed.length) scheduleRender(changed);
 
-    if (data.status === "running" || analysisRunning || aiRunning) {
+    if (data.status === "running" || analysisRunning || aiRunning || osintRunning) {
       pollTimer = setTimeout(() => poll(token), POLL_MS);
     }
     if (statusChanged && !first && data.status !== "running") {
@@ -471,6 +475,10 @@
     if (aiChanged && !aiRunning && scan.ai.status === "done") {
       const how = scan.ai.embed_kind === "model" ? "a model" : "the offline embedder";
       toast(`AI index ready: ${fmt(scan.ai.chunks || 0)} passages from ${fmt(scan.ai.indexed || 0)} documents (${how}).`);
+    }
+    if (osintChanged && !osintRunning && scan.osint.status === "done") {
+      const subs = scan.reconCounts.subdomain || 0, wb = scan.reconCounts.wayback || 0;
+      toast(`OSINT lookup finished: ${fmt(subs)} subdomains, ${fmt(wb)} archived URLs.`);
     }
   }
 
@@ -827,10 +835,26 @@
       el("span", { class: "sev-chip static" }, document.createTextNode(`${RECON_LABEL[k] || k}: ${fmt(counts[k])}`))));
 
     const running = scan.status === "running";
+    const osint = scan.osint || {};
+    const osintRunning = osint.running || osint.status === "running";
+    const osintBtn = $("osintBtn"), osintStop = $("osintStopBtn");
+    // OSINT queries external services (crt.sh, the Wayback Machine), so it's an explicit, opt-in action.
+    osintBtn.hidden = running || osintRunning;
+    if (!osintBtn.hidden) {
+      osintBtn.disabled = false;
+      osintBtn.textContent = osint.status === "done" ? "Refresh subdomains & archived URLs"
+        : "Find subdomains & archived URLs";
+    }
+    osintStop.hidden = !osintRunning;
+
     const note = $("reconNote");
-    note.classList.toggle("running", running);
-    note.textContent = running ? "Fingerprinting technologies and collecting endpoints as pages are crawled…"
-      : (items.length ? "Passive recon only — read from pages already crawled, no extra requests." : "");
+    note.classList.toggle("running", running || osintRunning);
+    note.classList.toggle("error", osint.status === "error");
+    if (osintRunning) note.textContent = "Querying certificate transparency (crt.sh) and the Wayback Machine…";
+    else if (osint.status === "error") note.textContent = `OSINT lookup: ${osint.error || "failed"}`;
+    else if (running) note.textContent = "Fingerprinting technologies and collecting endpoints as pages are crawled…";
+    else if (items.length) note.textContent = "Passive recon from crawled pages; OSINT adds subdomains and archived URLs from public sources.";
+    else note.textContent = "";
 
     const ordered = [...items].sort((a, b) =>
       RECON_ORDER.indexOf(a.kind) - RECON_ORDER.indexOf(b.kind) || b.count - a.count || a.name.localeCompare(b.name));
@@ -845,6 +869,27 @@
 
     $("reconEmpty").textContent = items.length ? ""
       : (running ? "Recon runs as pages are crawled." : "No technologies or endpoints detected in the pages crawled.");
+  }
+
+  async function onRunOsint() {
+    const b = $("osintBtn");
+    b.disabled = true;
+    b.textContent = "Starting…";
+    const id = scan.id;
+    try {
+      await api(`/api/scans/${id}/osint`, { method: "POST", body: {} });
+      openScan(id);   // re-open so polling follows the OSINT job
+    } catch (err) {
+      toast(err.message);
+      b.disabled = false;
+    }
+  }
+
+  async function onStopOsint() {
+    const b = $("osintStopBtn");
+    b.disabled = true;
+    try { await api(`/api/scans/${scan.id}/osint/stop`, { method: "POST", body: {} }); }
+    catch (err) { toast(err.message); b.disabled = false; }
   }
 
   /* ---------------------------------------------------------------- ask AI */
@@ -1150,6 +1195,8 @@
       scan.revealedRows.clear();   // the global toggle takes over from per-row choices
       scheduleRender(["findings"]);
     });
+    $("osintBtn").addEventListener("click", onRunOsint);
+    $("osintStopBtn").addEventListener("click", onStopOsint);
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && !$("sectionsPanel").hidden) $("sectionsPanel").hidden = true;
     });

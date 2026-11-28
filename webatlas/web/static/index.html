@@ -247,6 +247,10 @@
           <div role="tabpanel" id="panel-recon" aria-labelledby="tab-recon" class="panel" hidden>
             <div class="findings-head">
               <div class="sev-summary" id="reconSummary" role="group" aria-label="Recon items by kind"></div>
+              <div class="recon-osint">
+                <button class="btn btn-quiet" id="osintBtn" type="button" hidden>Find subdomains &amp; archived URLs</button>
+                <button class="btn btn-danger" id="osintStopBtn" type="button" hidden>Stop lookup</button>
+              </div>
               <p class="analysis-note" id="reconNote"></p>
             </div>
             <div class="table-wrap">

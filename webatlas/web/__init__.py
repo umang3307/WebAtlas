@@ -16,6 +16,8 @@ API (JSON):
   POST   /api/scans/<id>/index           classify documents and embed them for question answering
   POST   /api/scans/<id>/index/stop      stop a running indexing job, keep what's indexed
   POST   /api/scans/<id>/ask   {question}  answer a question over the scan's documents, with citations
+  POST   /api/scans/<id>/osint          look up subdomains (crt.sh) and archived URLs (Wayback)
+  POST   /api/scans/<id>/osint/stop     stop a running OSINT lookup
   DELETE /api/scans/<id>                 remove from history
   GET    /api/scans/<id>/export?format=json|csv   (streamed from the database)
 """
@@ -56,12 +58,13 @@ def create_app(
     resolver: Resolver = default_resolver,
     extra_hosts: set[str] | None = None,
     llm_client=None,
+    osint_transport=None,
 ) -> Flask:
     if allow_private is None:
         allow_private = os.environ.get("WEBATLAS_ALLOW_PRIVATE") == "1"
     db = Database(db_path or os.environ.get("WEBATLAS_DB", "webatlas.db"))
     manager = ScanManager(db, allow_private=allow_private, transport=transport, resolver=resolver,
-                          llm_client=llm_client)
+                          llm_client=llm_client, osint_transport=osint_transport)
     allowed_hosts = LOCAL_HOSTS | (extra_hosts or set())
 
     app = Flask(__name__, static_folder=None)
@@ -240,6 +243,22 @@ def create_app(
     def stop_index(scan_id):
         if not manager.stop_index(scan_id):
             return jsonify({"error": "No indexing is running for that scan"}), 409
+        return jsonify({"ok": True})
+
+    @app.post("/api/scans/<scan_id>/osint")
+    def run_osint(scan_id):
+        try:
+            job = manager.run_osint(scan_id)
+        except TooManyScans as exc:
+            return jsonify({"error": str(exc)}), 429
+        if job is None:
+            abort(404, description="No scan with that id")
+        return jsonify({"id": job.id})
+
+    @app.post("/api/scans/<scan_id>/osint/stop")
+    def stop_osint(scan_id):
+        if not manager.stop_osint(scan_id):
+            return jsonify({"error": "No OSINT lookup is running for that scan"}), 409
         return jsonify({"ok": True})
 
     @app.post("/api/scans/<scan_id>/ask")

@@ -53,6 +53,8 @@ def crawl(
     analyze: bool = typer.Option(False, "--analyze", help="Download the documents found and flag what they leak."),
     classify: bool = typer.Option(False, "--classify",
         help="Label each analysed document with an AI category and summary (needs a model; implies --analyze)."),
+    osint: bool = typer.Option(False, "--osint",
+        help="Look up subdomains (crt.sh) and archived URLs (Wayback) — queries external public services."),
     allow_private: bool = typer.Option(False, "--allow-private", help="Allow localhost/private IPs (testing)."),
 ) -> None:
     """Crawl a site and list every document it links to."""
@@ -99,6 +101,7 @@ def crawl(
         _print_security(result.security)
     if config.recon and result.recon:
         _print_recon(result.recon)
+    osint_items = _osint(url) if osint else []
     analyze = analyze or classify     # classification is built on the analysis pass
     findings, texts = _analyze(result, config, want_text=classify) if analyze and result.documents else ([], {})
     if analyze:
@@ -110,6 +113,8 @@ def crawl(
             payload["findings"] = [f.__dict__ for f in findings]
         if classifications:
             payload["classifications"] = classifications
+        if osint_items:
+            payload["osint"] = [it.__dict__ for it in osint_items]
         out.write_text(json.dumps(payload, indent=2))
         console.print(f"\nFull results written to [bold]{out}[/bold]")
 
@@ -191,6 +196,30 @@ def _print_classifications(rows: list[dict]) -> None:
     for r in sorted(rows, key=lambda r: r["category"]):
         table.add_row(f"[cyan]{r['category']}[/cyan]", r["url"], r["summary"])
     console.print(table)
+
+
+def _osint(url: str):
+    """Query crt.sh for subdomains and the Wayback Machine for archived URLs, then print a summary."""
+    import httpx
+
+    from webatlas.recon.osint import fetch_subdomains, fetch_wayback
+    with httpx.Client(follow_redirects=True) as client, \
+            console.status("Querying crt.sh and the Wayback Machine…"):
+        sub = fetch_subdomains(url, client)
+        wb = fetch_wayback(url, client)
+    items = sub.items + wb.items
+    subs = [i.name for i in sub.items]
+    console.print(f"\n[bold]OSINT[/bold] — {len(subs)} subdomains, {len(wb.items)} archived URLs")
+    for err in (sub.error, wb.error):
+        if err:
+            console.print(f"  [yellow]{err}[/yellow]")
+    if subs:
+        table = Table(show_lines=False, header_style="bold", title="Subdomains (crt.sh)")
+        table.add_column("Subdomain", overflow="fold")
+        for s in sorted(subs):
+            table.add_row(s)
+        console.print(table)
+    return items
 
 
 def _print_recon(recon) -> None:

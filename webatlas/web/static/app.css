@@ -485,3 +485,5 @@ a.cell-url:hover, a.cell-src:hover { color: var(--sea); text-decoration: underli
 
 .recon-kind { font-weight: 600; color: var(--ink-soft); font-size: var(--step--1); }
 .recon-cat { color: var(--ink-soft); font-size: var(--step--1); }
+
+.recon-osint { display: flex; gap: .5rem; }
