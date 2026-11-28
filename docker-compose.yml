@@ -1,0 +1,39 @@
+# WebAtlas with Docker Compose.
+#
+#   docker compose up --build
+#   open http://127.0.0.1:5000
+#
+# The console is published to 127.0.0.1 only — it can start crawls, so it must not be reachable
+# from other machines.
+#
+# The AI layer (document Q&A and classification) is optional and local-first. To use it, run Ollama
+# on your host and uncomment WEBATLAS_LLM_URL below, or enable the bundled `ollama` service.
+
+services:
+  webatlas:
+    build: .
+    # 127.0.0.1 on the host side is deliberate — do not change it to a public bind.
+    ports:
+      - "127.0.0.1:5000:5000"
+    volumes:
+      - webatlas-data:/data
+    environment:
+      WEBATLAS_DB: /data/webatlas.db
+      # Point the AI layer at Ollama on your host (Docker Desktop resolves host.docker.internal):
+      # WEBATLAS_LLM_URL: "http://host.docker.internal:11434/v1"
+      # Or, with the bundled ollama service below:
+      # WEBATLAS_LLM_URL: "http://ollama:11434/v1"
+    restart: unless-stopped
+
+  # Optional local model server for the AI features. Uncomment to enable, then:
+  #   docker compose exec ollama ollama pull llama3.1
+  #   docker compose exec ollama ollama pull nomic-embed-text
+  # ollama:
+  #   image: ollama/ollama:latest
+  #   volumes:
+  #     - ollama-data:/root/.ollama
+  #   restart: unless-stopped
+
+volumes:
+  webatlas-data:
+  # ollama-data:

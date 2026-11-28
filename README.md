@@ -65,6 +65,24 @@ pip install --require-hashes -r requirements.lock
 pip install --no-deps -e .
 ```
 
+### Run with Docker
+
+```bash
+docker compose up --build        # then open http://127.0.0.1:5000
+```
+
+or without Compose:
+
+```bash
+docker build -t webatlas .
+docker run --rm -p 127.0.0.1:5000:5000 -v webatlas-data:/data webatlas
+```
+
+The console can start crawls, so the port is published to **`127.0.0.1` only** — keep it that way.
+Scan history is kept in the `webatlas-data` volume. For the optional AI layer, point it at Ollama on
+your host with `-e WEBATLAS_LLM_URL=http://host.docker.internal:11434/v1`, or enable the bundled
+`ollama` service in `docker-compose.yml`.
+
 ![WebAtlas scan console](docs/console.png)
 
 ### The scan console
@@ -208,7 +226,8 @@ keep it that way when crawling sites you don't own.
 - [x] **Phase 4:** AI layer: local-first LLM client (Ollama by default), document classification, RAG Q&A with citations, offline fallback
 - [x] **Phase 5:** passive vulnerability scanning — security headers, cookies, disclosure, transport, mixed content (non-intrusive)
 - [x] **Phase 6:** extra reconnaissance — technology fingerprinting, endpoint extraction, and OSINT (crt.sh subdomains, Wayback URLs)
-- [ ] **Shipping:** Docker Compose, docs, benchmarks, demo
+- [x] **Shipping:** Docker + Docker Compose, deployment docs, MIT license
+- [ ] **Shipping (later):** benchmarks, demo
 - [ ] **Later (opt-in):** active "I own this target" testing, behind an off-by-default flag; smart self-healing crawls
 - [ ] **Later (opt-in):** active "I own this target" testing, behind an off-by-default flag
 
