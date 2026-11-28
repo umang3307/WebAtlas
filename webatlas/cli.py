@@ -290,10 +290,14 @@ def _print_findings(findings) -> None:
 @app.command()
 def ui(
     port: int = typer.Option(5000, "--port", "-p", help="Port for the web interface."),
+    host: str = typer.Option("127.0.0.1", "--host",
+        help="Address to bind. Keep 127.0.0.1 for local use; 0.0.0.0 only inside a container "
+             "(map it to 127.0.0.1 on the host — the console can start crawls)."),
     open_browser: bool = typer.Option(True, "--open/--no-open", help="Open the interface in your browser."),
     db: Path = typer.Option(Path("webatlas.db"), "--db", help="SQLite file for scan history."),
 ) -> None:
     """Open the scan console in your browser."""
+    import os
     import threading
     import webbrowser
 
@@ -301,11 +305,17 @@ def ui(
 
     from webatlas.web import create_app
 
+    host = os.environ.get("WEBATLAS_HOST", host)
     flask_app = create_app(db_path=db)
-    # Bound to 127.0.0.1 on purpose: the console can start crawls, so it must not be reachable
-    # from other machines. Werkzeug's threaded server is fine for one local user.
-    server = make_server("127.0.0.1", port, flask_app, threaded=True)
-    url = f"http://127.0.0.1:{port}"
+    # 127.0.0.1 by default on purpose: the console can start crawls, so it must not be reachable
+    # from other machines. Werkzeug's threaded server is fine for one local user. Binding to a
+    # non-loopback address (e.g. 0.0.0.0 in a container) widens that exposure, so warn.
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        console.print(f"[yellow]Warning:[/yellow] binding to {host} exposes the console beyond this "
+                      "machine. In Docker, publish it to 127.0.0.1 on the host.")
+    server = make_server(host, port, flask_app, threaded=True)
+    shown = "127.0.0.1" if host == "0.0.0.0" else host
+    url = f"http://{shown}:{port}"
     console.print(f"WebAtlas console running at [bold]{url}[/bold]  (Ctrl+C to stop)")
     if open_browser:
         threading.Timer(0.6, webbrowser.open, args=(url,)).start()
