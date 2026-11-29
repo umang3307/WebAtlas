@@ -287,6 +287,12 @@
       };
     }
 
+    // Re-read the CSS palette and redraw — called when the light/dark theme changes.
+    applyTheme() {
+      this._refreshColors();
+      this._requestDraw(true);
+    }
+
     toScreen(x, y) { return [x * this.view.k + this.view.x, y * this.view.k + this.view.y]; }
     toWorld(sx, sy) { return [(sx - this.view.x) / this.view.k, (sy - this.view.y) / this.view.k]; }
 
@@ -435,8 +441,10 @@
         ctx.textAlign = "left";
         const tw = ctx.measureText(text).width;
         const x = labelled.x + 10 / k, y = labelled.y - 10 / k;
-        ctx.fillStyle = "rgba(246, 248, 250, 0.92)";
+        ctx.fillStyle = c.sheet;
+        ctx.globalAlpha = 0.92;
         ctx.fillRect(x - 4 / k, y - 13 / k, tw + 8 / k, 18 / k);
+        ctx.globalAlpha = 1;
         ctx.fillStyle = c.ink;
         ctx.fillText(text, x, y);
       }

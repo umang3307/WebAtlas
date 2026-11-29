@@ -218,6 +218,23 @@ def test_settings_are_clamped():
     assert s["max_duration"] == 600   # a missing time limit gets the default
 
 
+def test_analysis_toggles_pass_through_and_reach_config():
+    # The console form offers the same scan-behaviour switches as the CLI; they must
+    # survive clean_settings and be valid CrawlConfig fields (not silently dropped).
+    from webatlas.config import CrawlConfig
+    s = clean_settings({"respect_robots": False, "passive_scan": False, "recon": 0, "self_heal": 1})
+    assert s["respect_robots"] is False and s["passive_scan"] is False
+    assert s["recon"] is False and s["self_heal"] is True
+    cfg = CrawlConfig(**{k: v for k, v in s.items() if k != "max_duration"})
+    assert cfg.respect_robots is False and cfg.recon is False and cfg.self_heal is True
+
+
+def test_ssrf_guard_is_not_exposed_as_a_scan_setting():
+    # allow_private_networks is gated at the server, never per-request from the browser:
+    # clean_settings must drop it so a crawl can't reach into private networks on its own.
+    assert "allow_private_networks" not in clean_settings({"allow_private_networks": True})
+
+
 def test_limits_can_be_lifted_with_null_but_politeness_cannot():
     s = clean_settings({"max_pages": None, "max_depth": None, "max_duration": None, "max_doc_checks": None,
                         "concurrency": None, "per_host_delay": None})

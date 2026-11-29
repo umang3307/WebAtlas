@@ -125,7 +125,7 @@ def create_app(
             "defaults": {k: getattr(CrawlConfig, k) for k in (
                 "max_depth", "max_pages", "max_doc_checks", "concurrency", "per_host_delay",
                 "use_sitemaps", "include_subdomains", "include_offsite_documents", "render_js",
-                "download_documents")},
+                "download_documents", "respect_robots", "passive_scan", "recon", "self_heal")},
         })
 
     async def _pick_scheme(https_url: str) -> str:

@@ -6,6 +6,13 @@
   <title>WebAtlas</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/static/app.css">
+  <script>
+    // Apply the saved theme before first paint, so there's no flash of the wrong mode.
+    try {
+      var t = localStorage.getItem("webatlas.theme");
+      if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+    } catch (e) { /* storage may be unavailable */ }
+  </script>
   <script src="/static/atlas.js" defer></script>
   <script src="/static/app.js" defer></script>
 </head>
@@ -16,6 +23,17 @@
     <div class="brand">
       <span class="wordmark">WebAtlas</span>
       <span class="version" id="version"></span>
+      <button class="theme-toggle" id="themeToggle" type="button" aria-label="Switch theme" title="Switch light / dark">
+        <svg class="theme-sun" viewBox="0 0 24 24" aria-hidden="true" width="18" height="18">
+          <circle cx="12" cy="12" r="4.2" fill="currentColor"/>
+          <g stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <path d="M12 2.5v2.5M12 19v2.5M4.2 4.2l1.8 1.8M18 18l1.8 1.8M2.5 12H5M19 12h2.5M4.2 19.8L6 18M18 6l1.8-1.8"/>
+          </g>
+        </svg>
+        <svg class="theme-moon" viewBox="0 0 24 24" aria-hidden="true" width="18" height="18">
+          <path fill="currentColor" d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>
+        </svg>
+      </button>
     </div>
     <button class="btn btn-quiet new-scan" id="newScanBtn" type="button">New scan</button>
     <h2 class="side-heading">Recent scans</h2>
@@ -84,6 +102,17 @@
             <span>Download files to fingerprint them</span></label>
           <label class="toggle" id="renderToggle"><input type="checkbox" id="render_js">
             <span>Use a browser for JavaScript pages</span></label>
+        </div>
+        <p class="toggles-heading">Analysis &amp; security</p>
+        <div class="toggles">
+          <label class="toggle"><input type="checkbox" id="respect_robots">
+            <span>Respect robots.txt</span></label>
+          <label class="toggle"><input type="checkbox" id="passive_scan">
+            <span>Passive security scan</span></label>
+          <label class="toggle"><input type="checkbox" id="recon">
+            <span>Technology &amp; endpoint recon</span></label>
+          <label class="toggle"><input type="checkbox" id="self_heal">
+            <span>Diagnose thin or blocked crawls</span></label>
         </div>
       </div>
     </form>
