@@ -364,6 +364,7 @@ def ui(
 @app.command()
 def demo(
     port: int = typer.Option(5000, "--port", "-p", help="Port for the web interface."),
+    host: str = typer.Option("127.0.0.1", "--host", help="Address to bind (0.0.0.0 only inside a container)."),
     open_browser: bool = typer.Option(True, "--open/--no-open", help="Open the interface in your browser."),
     db: Path | None = typer.Option(None, "--db",
         help="SQLite file for the demo's scans (default: a fresh temporary file)."),
@@ -373,6 +374,7 @@ def demo(
     Every feature works — crawl, analysis, Ask AI, security, recon, OSINT and active probing —
     against a fictional college site served from memory. Nothing is sent over the network.
     """
+    import os
     import tempfile
 
     from webatlas.demo import DEMO_URL, DemoSite, demo_resolver
@@ -386,7 +388,7 @@ def demo(
                            demo_url=DEMO_URL)
     console.print(f"[bold]Demo mode[/bold] — scanning the sample site {DEMO_URL} from memory; "
                   "nothing leaves this machine.")
-    _serve(flask_app, "127.0.0.1", port, open_browser)
+    _serve(flask_app, os.environ.get("WEBATLAS_HOST", host), port, open_browser)
 
 
 def _serve(flask_app, host: str, port: int, open_browser: bool) -> None:
