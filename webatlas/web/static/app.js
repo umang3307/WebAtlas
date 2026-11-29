@@ -422,6 +422,8 @@
     scan.recon = data.recon || [];
     scan.reconCounts = data.recon_counts || {};
     scan.osint = data.osint || {};
+    scan.diagnosis = data.diagnosis || null;
+    renderDiagnosis();
     for (const d of data.documents) scan.typeCounts.set(d.doc_type, (scan.typeCounts.get(d.doc_type) || 0) + 1);
     scan.events.push(...data.events);
     if (scan.events.length > 1500) scan.events.splice(0, scan.events.length - 1500);
@@ -896,6 +898,16 @@
 
     $("reconEmpty").textContent = items.length ? ""
       : (running ? "Recon runs as pages are crawled." : "No technologies or endpoints detected in the pages crawled.");
+  }
+
+  function renderDiagnosis() {
+    const banner = $("diagnosisBanner");
+    const d = scan && scan.diagnosis;
+    banner.hidden = !d;
+    if (d) {
+      $("diagnosisDetail").textContent = d.detail || "This crawl came back nearly empty.";
+      $("diagnosisSuggestion").textContent = d.suggestion || "";
+    }
   }
 
   async function onRunActive() {

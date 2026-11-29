@@ -30,6 +30,7 @@ from webatlas.config import CrawlConfig
 from webatlas.detect import classify_response, doc_type_from_url, is_html, sha256_of
 from webatlas.extract import extract_page
 from webatlas.fetcher import Fetcher, FetchError, FetchResult
+from webatlas.healing import diagnose
 from webatlas.models import CrawlResult, Document, Failure, Page
 from webatlas.passive import scan_response
 from webatlas.recon.endpoints import extract_endpoints
@@ -153,6 +154,10 @@ class Crawler:
 
         self.result.requests = self._requests_before + fetcher.requests_made
         self.result.finished_at = _now()
+        if cfg.self_heal and resume is None:
+            self.result.diagnosis = diagnose(self.result, cfg)
+            if self.result.diagnosis:
+                self._emit("info", message=f"diagnosis: {self.result.diagnosis['detail']}")
         self._emit("done", pages=self.result.pages_count, documents=self.result.documents_count,
                    failures=self.result.failures_count)
         return self.result
@@ -233,8 +238,12 @@ class Crawler:
                         await self._process_doc(item)
                 except (FetchError, UnsafeTargetError) as exc:
                     self._fail(item.url, str(exc))
+                    if item.depth == 0 and not self.result.seed_error:
+                        self.result.seed_error = str(exc)
                 except Exception as exc:  # never let one bad page kill a worker
                     self._fail(item.url, f"unexpected {type(exc).__name__}: {exc}")
+                    if item.depth == 0 and not self.result.seed_error:
+                        self.result.seed_error = f"{type(exc).__name__}: {exc}"
                 # Reached only when the item was really handled (not cancelled by Stop).
                 self.sink.processed(item)
             finally:
@@ -248,6 +257,8 @@ class Crawler:
             return
         if not await self.robots.allowed(item.url):
             self._skip_robots(item.url)
+            if item.depth == 0 and not self.result.seed_error:
+                self.result.seed_error = "blocked by robots.txt"
             return
         if not _under(self._pages_reserved, cfg.max_pages):   # re-check: other workers ran during the await
             return
@@ -258,6 +269,8 @@ class Crawler:
 
         if not response.ok:
             self._fail(item.url, f"HTTP {response.status}")
+            if item.depth == 0 and not self.result.seed_error:
+                self.result.seed_error = f"HTTP {response.status}"
             return
 
         # Some "pages" are really files, e.g. /download.php?id=5 -> PDF.
@@ -301,6 +314,13 @@ class Crawler:
                     self._skip_trap(link.url)
                     continue
                 self._enqueue(PAGE, link.url, item.depth + 1, source_page=final, link_text=link.text)
+
+        if item.depth == 0:   # the seed page: remember signals for self-healing diagnosis
+            self.result.seed_status = response.status
+            self.result.seed_links = len(links)
+            self.result.seed_inscope_links = sum(
+                1 for link in links if in_scope(link.url, self.root, cfg.include_subdomains))
+            self.result.seed_rendered = rendered
 
         page = Page(url=final, depth=item.depth, status=response.status, title=title,
                     links_found=len(links), documents_found=docs_here, rendered=rendered,

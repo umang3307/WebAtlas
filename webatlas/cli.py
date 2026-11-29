@@ -101,6 +101,10 @@ def crawl(
         raise typer.Exit(code=1) from exc
 
     _print_summary(result)
+    if result.diagnosis:
+        d = result.diagnosis
+        console.print(f"\n[yellow]⚠ This crawl came back nearly empty.[/yellow] {d['detail']}")
+        console.print(f"  [bold]Suggestion:[/bold] {d['suggestion']}")
     if config.passive_scan and result.security:
         _print_security(result.security)
     if config.recon and result.recon:
