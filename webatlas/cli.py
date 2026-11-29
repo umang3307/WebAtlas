@@ -55,6 +55,10 @@ def crawl(
         help="Label each analysed document with an AI category and summary (needs a model; implies --analyze)."),
     osint: bool = typer.Option(False, "--osint",
         help="Look up subdomains (crt.sh) and archived URLs (Wayback) — queries external public services."),
+    active: bool = typer.Option(False, "--active",
+        help="Actively probe for sensitive paths (.git/.env/backups). Intrusive; needs --i-own-this-target."),
+    i_own_this_target: bool = typer.Option(False, "--i-own-this-target",
+        help="Confirm you own or are authorised to test the target. Required for --active."),
     allow_private: bool = typer.Option(False, "--allow-private", help="Allow localhost/private IPs (testing)."),
 ) -> None:
     """Crawl a site and list every document it links to."""
@@ -102,6 +106,7 @@ def crawl(
     if config.recon and result.recon:
         _print_recon(result.recon)
     osint_items = _osint(url) if osint else []
+    active_finds = _active(url, config, i_own_this_target) if active else []
     analyze = analyze or classify     # classification is built on the analysis pass
     findings, texts = _analyze(result, config, want_text=classify) if analyze and result.documents else ([], {})
     if analyze:
@@ -115,6 +120,8 @@ def crawl(
             payload["classifications"] = classifications
         if osint_items:
             payload["osint"] = [it.__dict__ for it in osint_items]
+        if active_finds:
+            payload["active"] = [f.__dict__ for f in active_finds]
         out.write_text(json.dumps(payload, indent=2))
         console.print(f"\nFull results written to [bold]{out}[/bold]")
 
@@ -196,6 +203,37 @@ def _print_classifications(rows: list[dict]) -> None:
     for r in sorted(rows, key=lambda r: r["category"]):
         table.add_row(f"[cyan]{r['category']}[/cyan]", r["url"], r["summary"])
     console.print(table)
+
+
+def _active(url: str, config, confirmed: bool):
+    """Actively probe for sensitive paths. Refuses without explicit ownership confirmation."""
+    import asyncio
+
+    from webatlas.active import probe_target
+    from webatlas.fetcher import Fetcher
+    if not confirmed:
+        console.print("\n[red]--active needs --i-own-this-target[/red] to confirm you're authorised "
+                      "to probe this site. Skipped.")
+        return []
+
+    async def go():
+        async with Fetcher(config) as fetcher:
+            with console.status("Probing for exposed paths…"):
+                return await probe_target(url, fetcher, owner_confirmed=True)
+
+    finds = asyncio.run(go())
+    colors = {"critical": "bold red", "high": "red", "medium": "yellow", "low": "cyan", "info": "dim"}
+    console.print(f"\n[bold]Active probe[/bold] — {len(finds)} exposed path(s) found")
+    if finds:
+        table = Table(show_lines=False, header_style="bold")
+        table.add_column("Severity", width=9)
+        table.add_column("Issue", overflow="fold")
+        table.add_column("URL", overflow="fold")
+        for f in sorted(finds, key=lambda f: f.sort_key()):
+            colour = colors.get(f.severity, "white")
+            table.add_row(f"[{colour}]{f.severity}[/{colour}]", f.title, f.url)
+        console.print(table)
+    return finds
 
 
 def _osint(url: str):

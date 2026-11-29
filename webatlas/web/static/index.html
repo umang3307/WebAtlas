@@ -234,6 +234,20 @@
               <div class="sev-summary" id="secSummary" role="group" aria-label="Security findings by severity"></div>
               <p class="analysis-note" id="securityNote"></p>
             </div>
+            <details class="active-probe" id="activeProbe">
+              <summary>Active probe <span class="active-tag">intrusive · opt-in</span></summary>
+              <p class="active-desc">Active probing requests sensitive paths the site doesn't link to
+                (exposed <code>.git</code>, <code>.env</code>, backups, status pages). Only run it against
+                a target you own or are authorised to test.</p>
+              <label class="active-confirm">
+                <input type="checkbox" id="activeConfirm"> I own this target or have permission to test it.
+              </label>
+              <div class="active-actions">
+                <button class="btn btn-primary" id="activeBtn" type="button" disabled>Run active probe</button>
+                <button class="btn btn-danger" id="activeStopBtn" type="button" hidden>Stop probe</button>
+                <span class="active-status" id="activeStatus"></span>
+              </div>
+            </details>
             <div class="table-wrap">
               <table class="table findings">
                 <thead><tr><th scope="col">Severity</th><th scope="col">Issue</th>

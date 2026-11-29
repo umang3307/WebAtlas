@@ -65,7 +65,7 @@
       findings: [], findingLimit: PAGE_SIZE, sevFilter: new Set(), analysis: {},
       ai: {}, asking: false,
       revealSecrets: false, revealedRows: new Set(),
-      security: [], securityCounts: {},
+      security: [], securityCounts: {}, active: {},
       recon: [], reconCounts: {}, osint: {},
     };
   }
@@ -418,6 +418,7 @@
     // Security findings are deduplicated and low-volume, so the snapshot sends the whole set.
     scan.security = data.security || [];
     scan.securityCounts = data.security_counts || {};
+    scan.active = data.active || {};
     scan.recon = data.recon || [];
     scan.reconCounts = data.recon_counts || {};
     scan.osint = data.osint || {};
@@ -448,18 +449,21 @@
     const osintRunning = scan.osint.running || scan.osint.status === "running";
     const osintChanged = scan.prevOsintStatus !== scan.osint.status;
     scan.prevOsintStatus = scan.osint.status;
+    const activeRunning = scan.active.running || scan.active.status === "running";
+    const activeChanged = scan.prevActiveStatus !== scan.active.status;
+    scan.prevActiveStatus = scan.active.status;
     const changed = [];
     if (data.documents.length || first) changed.push("documents");
     if (data.pages.length || first) changed.push("pages");
     if (data.issues.length || first) changed.push("issues");
     if ((data.findings && data.findings.length) || first || analysisChanged) changed.push("findings");
     if (first || aiChanged) changed.push("ask");
-    if ((data.security && data.security.length) || first) changed.push("security");
+    if ((data.security && data.security.length) || first || activeChanged) changed.push("security");
     if ((data.recon && data.recon.length) || first || osintChanged) changed.push("recon");
     if (statusChanged) changed.push("documents", "pages", "issues");   // empty-state wording depends on status
     if (changed.length) scheduleRender(changed);
 
-    if (data.status === "running" || analysisRunning || aiRunning || osintRunning) {
+    if (data.status === "running" || analysisRunning || aiRunning || osintRunning || activeRunning) {
       pollTimer = setTimeout(() => poll(token), POLL_MS);
     }
     if (statusChanged && !first && data.status !== "running") {
@@ -479,6 +483,10 @@
     if (osintChanged && !osintRunning && scan.osint.status === "done") {
       const subs = scan.reconCounts.subdomain || 0, wb = scan.reconCounts.wayback || 0;
       toast(`OSINT lookup finished: ${fmt(subs)} subdomains, ${fmt(wb)} archived URLs.`);
+    }
+    if (activeChanged && !activeRunning && scan.active.status === "done") {
+      const n = scan.security.filter((f) => f.source === "active").length;
+      toast(n ? `Active probe found ${fmt(n)} exposed path${n === 1 ? "" : "s"}.` : "Active probe found no exposed paths.");
     }
   }
 
@@ -806,7 +814,8 @@
     $("securityRows").replaceChildren(...ordered.map((f) => el("tr", {},
       el("td", {}, el("span", { class: `sev-badge sev-${f.severity}`, text: SEV_LABEL[f.severity] || f.severity })),
       el("td", {}, el("div", { class: "cell-title", text: f.title }),
-        f.count > 1 ? el("span", { class: "finding-count", text: `${fmt(f.count)}× pages` }) : null),
+        f.source === "active" ? el("span", { class: "src-tag", text: "active" }) : null,
+        f.count > 1 ? el("span", { class: "finding-count", text: `${fmt(f.count)}×` }) : null),
       el("td", {}, f.example_url ? link(f.example_url, f.host || shortPath(f.example_url), "cell-url")
         : document.createTextNode(f.host || "")),
       el("td", {}, el("span", { class: "finding-detail", text: f.detail })))));
@@ -818,6 +827,24 @@
     } else {
       empty.textContent = "";
     }
+    renderActiveControls();
+  }
+
+  function renderActiveControls() {
+    const active = scan.active || {};
+    const activeRunning = active.running || active.status === "running";
+    const confirm = $("activeConfirm");
+    const btn = $("activeBtn"), stop = $("activeStopBtn"), status = $("activeStatus");
+    btn.hidden = activeRunning;
+    btn.disabled = !confirm.checked || scan.status === "running";
+    stop.hidden = !activeRunning;
+    status.classList.toggle("error", active.status === "error");
+    if (activeRunning) status.textContent = "Probing for sensitive paths…";
+    else if (active.status === "error") status.textContent = active.error || "failed";
+    else if (active.status === "done") {
+      const n = scan.security.filter((f) => f.source === "active").length;
+      status.textContent = n ? `Found ${fmt(n)} exposed path${n === 1 ? "" : "s"}.` : "No exposed paths found.";
+    } else status.textContent = "";
   }
 
   /* --------------------------------------------------------- passive recon */
@@ -869,6 +896,27 @@
 
     $("reconEmpty").textContent = items.length ? ""
       : (running ? "Recon runs as pages are crawled." : "No technologies or endpoints detected in the pages crawled.");
+  }
+
+  async function onRunActive() {
+    if (!$("activeConfirm").checked) return;
+    const b = $("activeBtn");
+    b.disabled = true;
+    const id = scan.id;
+    try {
+      await api(`/api/scans/${id}/active`, { method: "POST", body: { confirm: true } });
+      openScan(id);
+    } catch (err) {
+      toast(err.message);
+      b.disabled = false;
+    }
+  }
+
+  async function onStopActive() {
+    const b = $("activeStopBtn");
+    b.disabled = true;
+    try { await api(`/api/scans/${scan.id}/active/stop`, { method: "POST", body: {} }); }
+    catch (err) { toast(err.message); b.disabled = false; }
   }
 
   async function onRunOsint() {
@@ -1197,6 +1245,11 @@
     });
     $("osintBtn").addEventListener("click", onRunOsint);
     $("osintStopBtn").addEventListener("click", onStopOsint);
+    $("activeBtn").addEventListener("click", onRunActive);
+    $("activeStopBtn").addEventListener("click", onStopActive);
+    $("activeConfirm").addEventListener("change", () => {
+      if (scan) renderActiveControls();
+    });
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && !$("sectionsPanel").hidden) $("sectionsPanel").hidden = true;
     });

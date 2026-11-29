@@ -89,6 +89,9 @@ class Scan(Base):
     # OSINT recon (Phase 6b): external lookups (crt.sh subdomains, Wayback URLs).
     osint_status: Mapped[str] = mapped_column(String(16), default="none")  # none|running|done|error
     osint_error: Mapped[str] = mapped_column(Text, default="")
+    # Active probing (Phase 7): opt-in, intrusive checks for sensitive paths.
+    active_status: Mapped[str] = mapped_column(String(16), default="none")  # none|running|done|error
+    active_error: Mapped[str] = mapped_column(Text, default="")
 
 
 class PageRow(Base):
@@ -195,6 +198,7 @@ class SecurityRow(Base):
     host: Mapped[str] = mapped_column(String(255), default="")
     example_url: Mapped[str] = mapped_column(Text, default="")
     count: Mapped[int] = mapped_column(Integer, default=1)
+    source: Mapped[str] = mapped_column(String(10), default="passive")   # passive | active
     __table_args__ = (UniqueConstraint("scan_id", "rule", "host", name="uq_security"),
                       Index("ix_security_scan", "scan_id", "id"))
 
@@ -292,7 +296,8 @@ class Database:
         findings 'secret' column). Add them for every table that has gained columns over time."""
         insp = inspect(self.engine)
         names = set(insp.get_table_names())
-        for table_name, model in (("scans", Scan), ("documents", DocumentRow), ("findings", FindingRow)):
+        for table_name, model in (("scans", Scan), ("documents", DocumentRow),
+                                  ("findings", FindingRow), ("security", SecurityRow)):
             if table_name not in names:
                 continue
             have = {c["name"] for c in insp.get_columns(table_name)}
@@ -437,6 +442,23 @@ class Database:
                                 .where(SecurityRow.scan_id == scan_id)
                                 .group_by(SecurityRow.severity)).all()
         return {sev: int(n) for sev, n in rows}
+
+    def store_active_findings(self, scan_id: str, findings) -> None:
+        """Replace the scan's active-probe security findings with a fresh set (dedup by rule+host)."""
+        with self.engine.begin() as conn:
+            conn.execute(delete(SecurityRow).where(SecurityRow.scan_id == scan_id,
+                                                   SecurityRow.source == "active"))
+            seen: dict[tuple[str, str], dict] = {}
+            for f in findings:
+                key = (f.rule, f.host)
+                if key in seen:
+                    seen[key]["count"] += 1
+                else:
+                    seen[key] = {"scan_id": scan_id, "rule": f.rule, "severity": f.severity,
+                                 "title": f.title, "detail": f.detail, "host": f.host,
+                                 "example_url": f.url, "count": 1, "source": "active"}
+            if seen:
+                conn.execute(insert(SecurityRow).prefix_with("OR IGNORE"), list(seen.values()))
 
     # ------------------------------------------------- passive recon findings
 

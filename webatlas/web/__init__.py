@@ -18,6 +18,8 @@ API (JSON):
   POST   /api/scans/<id>/ask   {question}  answer a question over the scan's documents, with citations
   POST   /api/scans/<id>/osint          look up subdomains (crt.sh) and archived URLs (Wayback)
   POST   /api/scans/<id>/osint/stop     stop a running OSINT lookup
+  POST   /api/scans/<id>/active {confirm}  opt-in active probe for sensitive paths (ownership-gated)
+  POST   /api/scans/<id>/active/stop    stop a running active probe
   DELETE /api/scans/<id>                 remove from history
   GET    /api/scans/<id>/export?format=json|csv   (streamed from the database)
 """
@@ -259,6 +261,25 @@ def create_app(
     def stop_osint(scan_id):
         if not manager.stop_osint(scan_id):
             return jsonify({"error": "No OSINT lookup is running for that scan"}), 409
+        return jsonify({"ok": True})
+
+    @app.post("/api/scans/<scan_id>/active")
+    def run_active(scan_id):
+        confirm = bool((request.get_json(silent=True) or {}).get("confirm"))
+        try:
+            job = manager.run_active(scan_id, owner_confirmed=confirm)
+        except PermissionError as exc:
+            return jsonify({"error": str(exc)}), 403
+        except TooManyScans as exc:
+            return jsonify({"error": str(exc)}), 429
+        if job is None:
+            abort(404, description="No scan with that id")
+        return jsonify({"id": job.id})
+
+    @app.post("/api/scans/<scan_id>/active/stop")
+    def stop_active(scan_id):
+        if not manager.stop_active(scan_id):
+            return jsonify({"error": "No active probe is running for that scan"}), 409
         return jsonify({"ok": True})
 
     @app.post("/api/scans/<scan_id>/ask")

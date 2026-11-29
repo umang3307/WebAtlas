@@ -35,6 +35,7 @@ MAX_RUNNING = 3              # scans allowed at the same time
 MAX_ANALYSES = 2            # document analyses allowed at the same time
 MAX_INDEXES = 2             # AI indexing jobs allowed at the same time
 MAX_OSINT = 2               # OSINT lookups allowed at the same time
+MAX_ACTIVE = 2              # active probes allowed at the same time
 KEEP_FINISHED_IN_MEMORY = 5  # older finished scans are served from the database
 DEFAULT_TIME_LIMIT = 600.0   # seconds, when the request doesn't set one
 ANALYSIS_TIME_LIMIT = 1800.0  # 30 min default cap on a document analysis
@@ -195,6 +196,22 @@ class OsintJob:
         self._stop = True
 
 
+class ActiveJob:
+    """A one-shot active-probe run (sensitive-path checks). Opt-in and ownership-gated by the
+    caller before the job is ever created. Findings go to the database as active security findings."""
+
+    def __init__(self, scan_id: str):
+        self.id = scan_id
+        self.status = "running"
+        self.started_mono = time.monotonic()
+        self.found = 0
+        self.thread: threading.Thread | None = None
+        self._stop = False
+
+    def request_stop(self) -> None:
+        self._stop = True
+
+
 class ScanManager:
     def __init__(self, db: Database, allow_private: bool = False,
                  transport: httpx.AsyncBaseTransport | None = None, resolver: Resolver = default_resolver,
@@ -210,6 +227,7 @@ class ScanManager:
         self.analyses: dict[str, AnalysisJob] = {}
         self.indexes: dict[str, AiIndexJob] = {}
         self.osints: dict[str, OsintJob] = {}
+        self.actives: dict[str, ActiveJob] = {}
         self._lock = threading.Lock()
 
     def _llm(self) -> LLMClient:
@@ -471,6 +489,63 @@ class ScanManager:
         job.request_stop()
         return True
 
+    # ---------------------------------------------------------------- active probing
+
+    def run_active(self, scan_id: str, owner_confirmed: bool) -> ActiveJob | None:
+        if not owner_confirmed:
+            raise PermissionError("active probing requires explicit confirmation that you own or are "
+                                  "authorised to test this target")
+        with self._lock:
+            row = self.db.get_scan(scan_id)
+            if row is None:
+                return None
+            existing = self.actives.get(scan_id)
+            if existing and existing.status == "running":
+                return existing
+            running = sum(1 for a in self.actives.values() if a.status == "running")
+            if running >= MAX_ACTIVE:
+                raise TooManyScans("an active probe is already running; wait for it to finish")
+            job = ActiveJob(scan_id)
+            self.actives[scan_id] = job
+        job.thread = threading.Thread(target=self._run_active, args=(job, row), daemon=True,
+                                      name=f"active-{scan_id}")
+        job.thread.start()
+        return job
+
+    def stop_active(self, scan_id: str) -> bool:
+        job = self.actives.get(scan_id)
+        if not job or job.status != "running":
+            return False
+        job.request_stop()
+        return True
+
+    def _run_active(self, job: ActiveJob, row: dict) -> None:
+        base_url = row.get("url") or (row.get("seeds") or [""])[0]
+        try:
+            self.db.set_status(job.id, active_status="running", active_error="")
+            findings = asyncio.run(self._probe_active(job, base_url))
+            self.db.store_active_findings(job.id, findings)
+            job.found = len(findings)
+            status = "stopped" if job._stop else "done"
+            job.status = status
+            self.db.set_status(job.id, active_status=status)
+        except Exception as exc:
+            job.status = "error"
+            log.exception("active probe for %s failed", job.id)
+            try:
+                self.db.set_status(job.id, active_status="error",
+                                   active_error=f"{type(exc).__name__}: {exc}"[:500])
+            except Exception:
+                log.exception("could not record active-probe failure for %s", job.id)
+
+    async def _probe_active(self, job: ActiveJob, base_url: str):
+        from webatlas.active import probe_target
+        from webatlas.fetcher import Fetcher
+        cfg = CrawlConfig(allow_private_networks=self.allow_private, per_host_delay=0.3)
+        async with Fetcher(cfg, transport=self.transport, resolver=self.resolver) as fetcher:
+            return await probe_target(base_url, fetcher, owner_confirmed=True,
+                                      should_stop=lambda: job._stop)
+
     def _run_osint(self, job: OsintJob, row: dict) -> None:
         from webatlas.recon.osint import fetch_subdomains, fetch_wayback
         domain = row.get("url") or (row.get("seeds") or [""])[0]
@@ -553,6 +628,7 @@ class ScanManager:
             r.pop("scan_id", None)
         recon_counts = self.db.recon_kind_counts(scan_id)
         osint_job = self.osints.get(scan_id)
+        active_job = self.actives.get(scan_id)
 
         # Analysis fields always come from the scan row (the analyzer writes them there).
         arow = self.db.get_scan(scan_id)
@@ -587,6 +663,11 @@ class ScanManager:
                 "error": arow["osint_error"] if arow else "",
                 "running": osint_job is not None and osint_job.status == "running",
             },
+            "active": {
+                "status": arow["active_status"] if arow else "none",
+                "error": arow["active_error"] if arow else "",
+                "running": active_job is not None and active_job.status == "running",
+            },
             "events": events, "events_total": events_total,
             "documents": docs, "pages": pages, "issues": issues, "findings": findings,
         }
@@ -613,8 +694,12 @@ class ScanManager:
         osint = self.osints.get(scan_id)
         if osint and osint.status == "running":
             raise RuntimeError("wait for the OSINT lookup to finish before deleting the scan")
+        active = self.actives.get(scan_id)
+        if active and active.status == "running":
+            raise RuntimeError("stop the active probe before deleting the scan")
         self.jobs.pop(scan_id, None)
         self.analyses.pop(scan_id, None)
         self.indexes.pop(scan_id, None)
         self.osints.pop(scan_id, None)
+        self.actives.pop(scan_id, None)
         return self.db.delete_scan(scan_id)
