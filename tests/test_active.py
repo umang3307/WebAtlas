@@ -35,6 +35,12 @@ async def _probe(files, **kw):
         return await probe_target("http://site.test/", f, **kw)
 
 
+async def _probe_with(handler):
+    cfg = CrawlConfig(allow_private_networks=True, per_host_delay=0)
+    async with Fetcher(cfg, transport=httpx.MockTransport(handler)) as f:
+        return await probe_target("http://site.test/", f, owner_confirmed=True)
+
+
 def probe(files, **kw):
     return asyncio.run(_probe(files, **kw))
 
@@ -70,6 +76,61 @@ def test_protected_but_present_counts_for_vcs_and_backups():
     files = {"/.git/config": (403, "Forbidden"), "/backup.sql": (403, "Forbidden")}
     rules = {f.rule for f in probe(files, owner_confirmed=True)}
     assert "exposed-git" in rules and "exposed-backup" in rules
+
+def test_blanket_403_on_dotfiles_is_not_a_finding():
+    # Many servers/WAFs forbid every dot-path whether it exists or not: that's not evidence.
+    def handler(req):
+        if any(seg.startswith(".") for seg in req.url.path.split("/") if seg):
+            return httpx.Response(403, text="Forbidden")
+        return httpx.Response(404, text="nope")
+    assert asyncio.run(_probe_with(handler)) == []
+
+
+def test_blanket_403_on_archives_is_not_a_finding():
+    def handler(req):
+        if req.url.path.endswith((".sql", ".zip", ".gz", ".bak", "~")):
+            return httpx.Response(403, text="Forbidden")
+        return httpx.Response(404, text="nope")
+    assert asyncio.run(_probe_with(handler)) == []
+
+
+def test_redirect_to_another_host_is_never_followed():
+    seen = set()
+    def handler(req):
+        seen.add(req.url.host)
+        if req.url.host == "site.test":
+            return httpx.Response(302, headers={"location": "https://elsewhere.test" + req.url.path})
+        return httpx.Response(200, text="[core]\nAPI_KEY=x\n-----BEGIN RSA PRIVATE KEY-----")
+    assert asyncio.run(_probe_with(handler)) == []
+    assert seen == {"site.test"}
+
+
+def test_same_host_redirect_to_a_login_page_is_not_a_hit():
+    def handler(req):
+        if req.url.path == "/login":
+            return httpx.Response(200, text="<?php // login form: enter your password\nAPI_KEY=1")
+        return httpx.Response(302, headers={"location": "/login"})
+    assert asyncio.run(_probe_with(handler)) == []
+
+
+def test_login_page_mentioning_password_is_not_a_config_backup():
+    files = {"/config.php.bak": (200, "<html><form>Username <input> Password <input></form></html>")}
+    assert probe(files, owner_confirmed=True) == []
+
+
+def test_binary_signatures_match_real_files_only():
+    def handler(req):
+        bodies = {"/backup.zip": b"PK\x03\x04rest", "/backup.tar.gz": b"\x1f\x8b\x08\x00",
+                  "/.DS_Store": b"\x00\x00\x00\x01Bud1\x00"}
+        if req.url.path in bodies:
+            return httpx.Response(200, content=bodies[req.url.path])
+        return httpx.Response(404)
+    finds = asyncio.run(_probe_with(handler))
+    assert {f.url.rsplit("/", 1)[1] for f in finds} == {"backup.zip", "backup.tar.gz", ".DS_Store"}
+    # The same paths answering with an HTML page are not hits.
+    assert probe({"/backup.zip": (200, "<html>download</html>"),
+                  "/.DS_Store": (200, "<html>Bud1</html>")}, owner_confirmed=True) == []
+
 
 def test_404_paths_not_reported():
     files = {"/.git/config": (404, "nope")}

@@ -142,18 +142,29 @@ class Fetcher:
             await check_host(host, self.resolver)
             self._checked_hosts.add(host)
 
-    async def request(self, method: str, url: str, max_bytes: int | None = None) -> FetchResult:
-        """Send `method` to `url`, following redirects and retrying transient failures."""
+    async def request(self, method: str, url: str, max_bytes: int | None = None,
+                      same_host: bool = False) -> FetchResult:
+        """Send `method` to `url`, following redirects and retrying transient failures.
+
+        With same_host=True a redirect to a different host is not followed: the redirect
+        response itself is returned, so nothing is ever sent to a host the caller didn't name.
+        """
         max_bytes = self.config.max_page_bytes if max_bytes is None else max_bytes
         current = url
+        origin_host = host_of(url)
         for _hop in range(self.config.max_redirects + 1):
             await self.guard(current)
             result = await self._send_with_retries(method, current, max_bytes)
             if result.status in (301, 302, 303, 307, 308) and "location" in result.headers:
                 try:
-                    current = urljoin(current, result.headers["location"])
+                    target = urljoin(current, result.headers["location"])
                 except ValueError as exc:   # e.g. "Location: http://[::1"
                     raise FetchError(f"invalid redirect target from {current}: {exc}") from exc
+                if same_host and host_of(target) != origin_host:
+                    result.url = url
+                    result.final_url = current
+                    return result
+                current = target
                 if result.status == 303:
                     method = "GET"
                 continue
@@ -224,8 +235,8 @@ class Fetcher:
                 headers=response.headers, body=bytes(body), truncated=truncated,
             )
 
-    async def get(self, url: str, max_bytes: int | None = None) -> FetchResult:
-        return await self.request("GET", url, max_bytes)
+    async def get(self, url: str, max_bytes: int | None = None, same_host: bool = False) -> FetchResult:
+        return await self.request("GET", url, max_bytes, same_host=same_host)
 
     async def head(self, url: str) -> FetchResult:
         return await self.request("HEAD", url)

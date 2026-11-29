@@ -34,6 +34,11 @@ _API_HINT = re.compile(r"(?i)/(?:api|v\d+|graphql|rest|ajax|rpc|admin|login|logo
                        r"upload|download|export|user|users|account|search|webhook|callback|internal)\b")
 
 
+# A quoted path that is the value of an href attribute is ordinary navigation — a page the crawl
+# already maps — so it only counts as an endpoint when it looks like API/app surface.
+_HREF_BEFORE = re.compile(r"(?i)\bhref\s*=\s*$")
+
+
 def _clean(path: str) -> str:
     return path.split("#", 1)[0].rstrip()
 
@@ -44,7 +49,7 @@ def extract_endpoints(url: str, html: str) -> list[ReconItem]:
     seen: set[str] = set()
     out: list[ReconItem] = []
 
-    def consider(path: str, via: str):
+    def consider(path: str, via: str, nav_link: bool = False):
         path = _clean(path)
         if not path or len(path) < 2 or path in seen:
             return
@@ -62,7 +67,8 @@ def extract_endpoints(url: str, html: str) -> list[ReconItem]:
         if _ASSET.search(path) or _NOISE.match(path):
             return
         # Keep it if it looks api-ish OR has some depth (more than a top-level marketing page).
-        if not (_API_HINT.search(path) or path.count("/") >= 2):
+        # Plain navigation links must look api-ish: depth alone just means "a sub-page".
+        if not _API_HINT.search(path) and (nav_link or path.count("/") < 2):
             return
         seen.add(path)
         out.append(ReconItem("endpoint", path, "", via, host, url))
@@ -72,11 +78,11 @@ def extract_endpoints(url: str, html: str) -> list[ReconItem]:
         if len(out) >= MAX_ENDPOINTS_PER_PAGE:
             return out
     for m in _ABS_URL.finditer(body):
-        consider(m.group(1), "url")
+        consider(m.group(1), "url", nav_link=bool(_HREF_BEFORE.search(body, max(0, m.start() - 16), m.start())))
         if len(out) >= MAX_ENDPOINTS_PER_PAGE:
             return out
     for m in _QUOTED_PATH.finditer(body):
-        consider(m.group(1), "path")
+        consider(m.group(1), "path", nav_link=bool(_HREF_BEFORE.search(body, max(0, m.start() - 16), m.start())))
         if len(out) >= MAX_ENDPOINTS_PER_PAGE:
             break
     return out

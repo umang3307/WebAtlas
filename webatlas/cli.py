@@ -44,6 +44,16 @@ def crawl(
     delay: float = typer.Option(0.5, "--delay", help="Minimum seconds between requests to one host."),
     sitemap: bool = typer.Option(True, "--sitemap/--no-sitemap", help="Read sitemap.xml."),
     subdomains: bool = typer.Option(True, "--subdomains/--no-subdomains", help="Include subdomains."),
+    offsite_documents: bool = typer.Option(True, "--offsite-documents/--no-offsite-documents",
+        help="Keep documents hosted elsewhere (e.g. a CDN) when an in-scope page links to them."),
+    robots: bool = typer.Option(True, "--robots/--no-robots",
+        help="Respect robots.txt. Turn off only for sites you own or are authorised to test."),
+    passive: bool = typer.Option(True, "--passive/--no-passive",
+        help="Passive security checks on each crawled page (no extra requests)."),
+    recon: bool = typer.Option(True, "--recon/--no-recon",
+        help="Fingerprint technologies and extract endpoint paths from crawled pages."),
+    diagnose: bool = typer.Option(True, "--diagnose/--no-diagnose",
+        help="Explain a crawl that comes back nearly empty, with a suggested fix."),
     download: bool = typer.Option(False, "--download", help="Download documents to hash and dedupe them."),
     render: bool = typer.Option(False, "--render", help="Use a headless browser for JavaScript-only pages."),
     max_time: float = typer.Option(0, "--max-time", help="Stop after N seconds, keep results (0 = no limit)."),
@@ -68,8 +78,11 @@ def crawl(
         max_duration=no_limit(max_time), max_doc_checks=no_limit(doc_checks),
         concurrency=concurrency, per_host_delay=delay,
         use_sitemaps=sitemap, include_subdomains=subdomains, download_documents=download,
-        render_js=render, allow_private_networks=allow_private,
+        include_offsite_documents=offsite_documents, respect_robots=robots, passive_scan=passive,
+        recon=recon, self_heal=diagnose, render_js=render, allow_private_networks=allow_private,
     )
+    if not robots:
+        console.print("[yellow]Ignoring robots.txt — only do this on a site you own or may test.[/yellow]")
     lifted = [name for name, value in (("depth", config.max_depth), ("pages", config.max_pages),
                                        ("time", config.max_duration)) if value is None]
     if lifted:
@@ -109,8 +122,9 @@ def crawl(
         _print_security(result.security)
     if config.recon and result.recon:
         _print_recon(result.recon)
-    osint_items = _osint(url) if osint else []
-    active_finds = _active(url, config, i_own_this_target) if active else []
+    # OSINT and active probing work on one site: the first start URL (all seeds share a site).
+    osint_items = _osint(url[0]) if osint else []
+    active_finds = _active(url[0], config, i_own_this_target) if active else []
     analyze = analyze or classify     # classification is built on the analysis pass
     findings, texts = _analyze(result, config, want_text=classify) if analyze and result.documents else ([], {})
     if analyze:
@@ -340,15 +354,19 @@ def ui(
 ) -> None:
     """Open the scan console in your browser."""
     import os
+
+    from webatlas.web import create_app
+
+    host = os.environ.get("WEBATLAS_HOST", host)
+    _serve(create_app(db_path=db), host, port, open_browser)
+
+
+def _serve(flask_app, host: str, port: int, open_browser: bool) -> None:
     import threading
     import webbrowser
 
     from werkzeug.serving import make_server
 
-    from webatlas.web import create_app
-
-    host = os.environ.get("WEBATLAS_HOST", host)
-    flask_app = create_app(db_path=db)
     # 127.0.0.1 by default on purpose: the console can start crawls, so it must not be reachable
     # from other machines. Werkzeug's threaded server is fine for one local user. Binding to a
     # non-loopback address (e.g. 0.0.0.0 in a container) widens that exposure, so warn.

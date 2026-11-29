@@ -81,3 +81,13 @@ def test_endpoints_deduped():
 def test_endpoint_cap():
     html = "<script>" + ";".join(f'fetch("/api/item/{i}/detail")' for i in range(200)) + "</script>"
     assert len(names("https://x.test/", html)) <= 100
+
+
+def test_plain_navigation_links_are_not_endpoints():
+    from webatlas.recon.endpoints import extract_endpoints
+    html = ('<a href="/admissions/undergraduate">UG</a><a href="/about/contact">Contact</a>'
+            '<a href="/api/v1/export">Export</a><form action="/portal/login.php"></form>'
+            "<script>const r = '/app/settings/profile';</script>")
+    names = {i.name for i in extract_endpoints("https://site.test/", html)}
+    assert "/admissions/undergraduate" not in names and "/about/contact" not in names
+    assert {"/api/v1/export", "/portal/login.php", "/app/settings/profile"} <= names

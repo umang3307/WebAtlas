@@ -335,3 +335,12 @@ async def test_txt_files_served_as_plain_text_are_documents():
     site.routes["http://college.test/rules.txt"] = (200, {"content-type": "text/plain; charset=utf-8"}, b"rules")
     result, _ = await run(site, use_sitemaps=False)
     assert [d.doc_type for d in result.documents] == ["txt"]
+
+
+async def test_pages_with_recon_hits_are_not_reported_as_failures():
+    # Regression: the recon loop once reused the name of the page's queue item, so every page
+    # where recon found something was logged as a failure and its "page" event was lost.
+    result, events = await run(FakeSite())
+    assert result.recon, "the fake site's home page calls an API endpoint"
+    assert not [f for f in result.failures if "unexpected" in f.reason]
+    assert sum(1 for e in events if e["type"] == "page") == result.pages_count

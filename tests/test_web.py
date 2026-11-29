@@ -43,6 +43,12 @@ def test_index_and_static_are_served(client):
     assert page.status_code == 200 and b"WebAtlas" in page.data
     assert "script-src 'self'" in page.headers["Content-Security-Policy"]
     assert client.get("/static/app.js").status_code == 200
+    # The CSP allows only same-origin script files, so an inline <script> would be silently
+    # blocked (that once broke the saved light/dark choice). Every script must have a src.
+    import re
+    html = page.get_data(as_text=True)
+    assert not re.search(r"<script(?![^>]*\bsrc=)[^>]*>", html)
+    assert client.get("/static/theme.js").status_code == 200
     assert client.get("/static/../web/__init__.py").status_code == 404
     # Immutable fonts cache for a year; app code stays short-lived so edits show up.
     assert "immutable" in client.get("/static/fonts/archivo-latin-wdth-normal.woff2").headers["Cache-Control"]
