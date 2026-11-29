@@ -65,8 +65,8 @@
       findings: [], findingLimit: PAGE_SIZE, sevFilter: new Set(), analysis: {},
       ai: {}, asking: false,
       revealSecrets: false, revealedRows: new Set(),
-      security: [], securityCounts: {}, active: {},
-      recon: [], reconCounts: {}, osint: {},
+      security: [], securityCounts: {}, active: {}, securitySig: "",
+      recon: [], reconCounts: {}, osint: {}, reconSig: "",
     };
   }
 
@@ -460,8 +460,12 @@
     if (data.issues.length || first) changed.push("issues");
     if ((data.findings && data.findings.length) || first || analysisChanged) changed.push("findings");
     if (first || aiChanged) changed.push("ask");
-    if ((data.security && data.security.length) || first || activeChanged) changed.push("security");
-    if ((data.recon && data.recon.length) || first || osintChanged) changed.push("recon");
+    // Security/recon are resent whole each poll; only re-render when the set (or any
+    // occurrence count) actually changed, so a long scan doesn't churn the DOM.
+    const secSig = `${(data.security || []).length}|${(data.security || []).reduce((a, s) => a + (s.count || 0), 0)}`;
+    const recSig = `${(data.recon || []).length}|${(data.recon || []).reduce((a, r) => a + (r.count || 0), 0)}`;
+    if (secSig !== scan.securitySig || first || activeChanged) { scan.securitySig = secSig; changed.push("security"); }
+    if (recSig !== scan.reconSig || first || osintChanged) { scan.reconSig = recSig; changed.push("recon"); }
     if (statusChanged) changed.push("documents", "pages", "issues");   // empty-state wording depends on status
     if (changed.length) scheduleRender(changed);
 

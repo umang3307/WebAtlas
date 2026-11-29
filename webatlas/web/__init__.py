@@ -112,7 +112,13 @@ def create_app(
 
     @app.get("/static/<path:filename>")
     def static_files(filename):
-        return send_from_directory(STATIC, filename)
+        # Fonts are immutable binaries — cache them hard. App code keeps a short
+        # freshness window and still revalidates via ETag, so edits show up quickly.
+        max_age = 31_536_000 if filename.startswith("fonts/") else 300
+        resp = send_from_directory(STATIC, filename, max_age=max_age)
+        if filename.startswith("fonts/"):
+            resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return resp
 
     # ---------------------------------------------------------------- api
 

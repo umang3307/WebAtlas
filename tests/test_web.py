@@ -44,6 +44,9 @@ def test_index_and_static_are_served(client):
     assert "script-src 'self'" in page.headers["Content-Security-Policy"]
     assert client.get("/static/app.js").status_code == 200
     assert client.get("/static/../web/__init__.py").status_code == 404
+    # Immutable fonts cache for a year; app code stays short-lived so edits show up.
+    assert "immutable" in client.get("/static/fonts/archivo-latin-wdth-normal.woff2").headers["Cache-Control"]
+    assert "max-age=300" in client.get("/static/app.js").headers["Cache-Control"]
 
 
 def test_full_scan_flow(client):
