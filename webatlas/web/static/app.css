@@ -174,12 +174,15 @@ a:hover { color: var(--sea-deep); }
 .sidebar {
   position: sticky; top: 0; height: 100vh; overflow-y: auto;
   display: flex; flex-direction: column; gap: .75rem;
-  padding: 1.5rem 1rem 1.5rem 1.25rem;
+  padding: 1.5rem 1rem 1.5rem 1.25rem; overflow-x: hidden;
   background: var(--side-bg); color: var(--side-ink);
 }
-.brand { display: flex; align-items: baseline; gap: .5rem; padding-bottom: .5rem; }
+.brand { display: flex; align-items: center; gap: .75rem; padding-bottom: .5rem; min-width: 0; }
+.brand-text { display: flex; flex-direction: column; gap: .2rem; min-width: 0; }
+.brand-meta { display: flex; align-items: center; gap: .4rem; min-height: 1.1rem; }
 .wordmark {
   font-weight: 800; font-stretch: 125%; font-size: 1.4rem; letter-spacing: -.01em; color: var(--side-ink);
+  line-height: 1.1;
 }
 .version { font-size: var(--step--1); color: var(--side-soft); }
 .new-scan { justify-content: flex-start; color: var(--side-ink); border: 1px solid var(--side-rule); }
@@ -316,7 +319,7 @@ main { min-width: 0; padding: 1.5rem clamp(1rem, 2.5vw, 2.25rem) 2rem; display: 
 
 /* ---------------------------------------------------------------- panes */
 
-.panes { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 1rem; align-items: start; }
+.panes { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 6fr); gap: 1rem; align-items: start; }
 .panes.idle { grid-template-columns: minmax(0, 1fr); }
 
 .atlas {
@@ -359,9 +362,16 @@ main { min-width: 0; padding: 1.5rem clamp(1rem, 2.5vw, 2.25rem) 2rem; display: 
 
 .results { min-width: 0; background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--radius-m);
   display: flex; flex-direction: column; max-height: calc(100vh - 2rem); }
-.tabs { flex: none; display: flex; gap: .25rem; padding: 0 .75rem; border-bottom: 1px solid var(--rule); overflow-x: auto; }
+.tabs { flex: none; display: flex; gap: .1rem; padding: 0 .5rem; border-bottom: 1px solid var(--rule); overflow-x: auto;
+  scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+/* Fade whichever edge has more tabs scrolled out of view, so it's clear the strip scrolls. */
+.tabs.more-right { mask-image: linear-gradient(90deg, #000 calc(100% - 2.5rem), transparent); }
+.tabs.more-left { mask-image: linear-gradient(90deg, transparent, #000 2.5rem); }
+.tabs.more-left.more-right {
+  mask-image: linear-gradient(90deg, transparent, #000 2.5rem, #000 calc(100% - 2.5rem), transparent); }
 .tabs button {
-  border: 0; background: none; padding: .8rem .6rem .7rem; cursor: pointer; font-weight: 600;
+  border: 0; background: none; padding: .8rem .55rem .7rem; cursor: pointer; font-weight: 600;
   color: var(--ink-soft); border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap;
 }
 .tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); }
@@ -399,7 +409,8 @@ main { min-width: 0; padding: 1.5rem clamp(1rem, 2.5vw, 2.25rem) 2rem; display: 
 .cell-title { font-weight: 500; overflow-wrap: anywhere; }
 .cell-url, .cell-src {
   display: block; font-stretch: 82%; font-size: var(--step--1); color: var(--ink-soft);
-  overflow-wrap: anywhere; text-decoration: none;
+  /* break-word (not anywhere): wrap after a "/" or "-" where possible instead of mid-word. */
+  overflow-wrap: break-word; text-decoration: none;
 }
 a.cell-url:hover, a.cell-src:hover { color: var(--sea); text-decoration: underline; }
 .cell-muted { color: var(--ink-soft); font-size: var(--step--1); }
@@ -541,6 +552,14 @@ a.cell-url:hover, a.cell-src:hover { color: var(--sea); text-decoration: underli
 .finding-detail.revealed { color: var(--red, #b42318); background: rgba(180, 35, 24, .08);
   padding: 0 .25rem; border-radius: 3px; }
 .finding-count { color: var(--ink-soft); font-weight: 600; }
+/* Security and recon details are sentences, not raw values: set them as text, not code. */
+.finding-detail.prose { font-family: inherit; color: var(--ink-soft); overflow-wrap: break-word; }
+/* A host name is one long word: truncate it (full address on hover) rather than break it mid-name. */
+.sec-table td:nth-child(3) .cell-url { overflow-wrap: normal; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; max-width: 12rem; }
+.sec-table th:nth-child(3) { width: 9rem; }
+.docs td:nth-child(3) .cell-src { overflow-wrap: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.docs td:nth-child(3) { max-width: 0; }
 .reveal-one { margin-left: .5rem; font-size: var(--step--2); padding: .05rem .4rem; cursor: pointer;
   border: 1px solid var(--rule); border-radius: var(--radius-s); background: transparent;
   color: var(--ink-soft); white-space: nowrap; }
@@ -595,13 +614,14 @@ body { transition: background-color .32s var(--ease), color .32s var(--ease); }
   color: var(--side-soft); cursor: pointer; transition: color .2s var(--ease), border-color .2s var(--ease);
 }
 .theme-toggle:hover { color: var(--side-ink); border-color: var(--side-ink); }
-.theme-toggle svg { display: block; }
-.theme-moon { display: none; }
-:root[data-theme="dark"] .theme-sun { display: none; }
-:root[data-theme="dark"] .theme-moon { display: block; }
+/* Same specificity as the theme rules below, so "hide the moon" isn't overridden by a generic svg rule. */
+.theme-toggle .theme-sun { display: block; }
+.theme-toggle .theme-moon { display: none; }
+:root[data-theme="dark"] .theme-toggle .theme-sun { display: none; }
+:root[data-theme="dark"] .theme-toggle .theme-moon { display: block; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .theme-sun { display: none; }
-  :root:not([data-theme="light"]) .theme-moon { display: block; }
+  :root:not([data-theme="light"]) .theme-toggle .theme-sun { display: none; }
+  :root:not([data-theme="light"]) .theme-toggle .theme-moon { display: block; }
 }
 
 /* a quiet entrance for freshly rendered rows and panels (one-shot, not per-scroll) */

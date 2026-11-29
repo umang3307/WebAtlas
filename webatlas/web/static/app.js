@@ -109,7 +109,7 @@
   function link(url, text, cls) {
     const href = safeUrl(url);
     if (!href) return el("span", { class: cls, text });
-    return el("a", { class: cls, href, target: "_blank", rel: "noopener noreferrer", text });
+    return el("a", { class: cls, href, title: url, target: "_blank", rel: "noopener noreferrer", text });
   }
 
   function hostOf(u) { try { return new URL(u).hostname.replace(/^www\./, ""); } catch (e) { return u; } }
@@ -462,8 +462,8 @@
     if (first || aiChanged) changed.push("ask");
     // Security/recon are resent whole each poll; only re-render when the set (or any
     // occurrence count) actually changed, so a long scan doesn't churn the DOM.
-    const secSig = `${(data.security || []).length}|${(data.security || []).reduce((a, s) => a + (s.count || 0), 0)}`;
-    const recSig = `${(data.recon || []).length}|${(data.recon || []).reduce((a, r) => a + (r.count || 0), 0)}`;
+    const secSig = listSignature(data.security);
+    const recSig = listSignature(data.recon);
     if (secSig !== scan.securitySig || first || activeChanged) { scan.securitySig = secSig; changed.push("security"); }
     if (recSig !== scan.reconSig || first || osintChanged) { scan.reconSig = recSig; changed.push("recon"); }
     if (statusChanged) changed.push("documents", "pages", "issues");   // empty-state wording depends on status
@@ -741,9 +741,11 @@
     else if (a.status === "error") note.textContent = `Analysis failed: ${a.error || "unknown error"}.`;
     else note.textContent = "";
 
-    const rows = scan.sevFilter.size
+    // Most severe first (a hard-coded secret shouldn't sit below sixty "author name" notes);
+    // within a severity, keep the order they were found in.
+    const rows = (scan.sevFilter.size
       ? scan.findings.filter((f) => scan.sevFilter.has(f.severity))
-      : scan.findings;
+      : [...scan.findings]).sort((a, b) => SEV_ORDER.indexOf(a.severity) - SEV_ORDER.indexOf(b.severity));
     // A global reveal/hide toggle, shown only when there are secrets to reveal.
     const anySecret = scan.findings.some((f) => f.secret);
     const revealBtn = $("revealSecretsBtn");
@@ -824,7 +826,7 @@
         f.count > 1 ? el("span", { class: "finding-count", text: `${fmt(f.count)}×` }) : null),
       el("td", {}, f.example_url ? link(f.example_url, f.host || shortPath(f.example_url), "cell-url")
         : document.createTextNode(f.host || "")),
-      el("td", {}, el("span", { class: "finding-detail", text: f.detail })))));
+      el("td", {}, el("span", { class: "finding-detail prose", text: f.detail })))));
 
     const empty = $("securityEmpty");
     if (!items.length) {
@@ -898,7 +900,7 @@
         : el("span", { class: "cell-title", text: it.name }),
         it.count > 1 ? el("span", { class: "finding-count", text: `${fmt(it.count)}×` }) : null),
       el("td", {}, el("span", { class: "recon-cat", text: it.category || "" })),
-      el("td", {}, el("span", { class: "finding-detail", text: it.detail || "" })))));
+      el("td", {}, el("span", { class: "finding-detail prose", text: it.detail || "" })))));
 
     $("reconEmpty").textContent = items.length ? ""
       : (running ? "Recon runs as pages are crawled." : "No technologies or endpoints detected in the pages crawled.");
@@ -1098,9 +1100,27 @@
       tab.tabIndex = on ? 0 : -1;
       $(`panel-${t}`).hidden = !on;
       if (on && focus) tab.focus();
+      if (on) tab.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
   }
+
+  // When the tab strip is wider than its pane, fade the edge that has more tabs behind it.
+  function syncTabOverflow() {
+    const bar = document.querySelector(".tabs");
+    if (!bar) return;
+    bar.classList.toggle("more-left", bar.scrollLeft > 2);
+    bar.classList.toggle("more-right", bar.scrollLeft + bar.clientWidth < bar.scrollWidth - 2);
+  }
+
   function initTabs() {
+    const bar = document.querySelector(".tabs");
+    bar.addEventListener("scroll", syncTabOverflow, { passive: true });
+    if ("ResizeObserver" in window) {
+      // Watch the strip and each tab: a count growing ("Findings 71") changes the overflow too.
+      const ro = new ResizeObserver(syncTabOverflow);
+      ro.observe(bar);
+      TABS.forEach((t) => ro.observe($(`tab-${t}`)));
+    }
     TABS.forEach((t, i) => {
       const tab = $(`tab-${t}`);
       tab.addEventListener("click", () => selectTab(t));
@@ -1275,6 +1295,13 @@
     setInterval(refreshHistory, 60000);
   }
 
+  // A cheap fingerprint of a findings list: which items are there and how often each occurs.
+  // (A bare length+sum would miss one finding being swapped for another with the same count.)
+  function listSignature(items) {
+    return (items || []).map((x) => `${x.rule || x.kind || ""}\u0001${x.host || ""}\u0001${x.title || x.name || ""}\u0001${x.version || ""}` +
+      `\u0001${x.severity || ""}\u0001${x.source || ""}\u0001${x.detail || ""}\u0001${x.count || 0}`).join("\u0002");
+  }
+
   const THEME_KEY = "webatlas.theme";
   function currentTheme() {
     return document.documentElement.dataset.theme
@@ -1284,7 +1311,11 @@
     const next = currentTheme() === "dark" ? "light" : "dark";
     document.documentElement.dataset.theme = next;
     try { localStorage.setItem(THEME_KEY, next); } catch (e) { /* ignore */ }
+    syncThemeToggle();
     atlas.applyTheme();
+  }
+  function syncThemeToggle() {
+    $("themeToggle").setAttribute("aria-pressed", String(currentTheme() === "dark"));
   }
 
   async function init() {
@@ -1296,8 +1327,9 @@
     bind();
     // Follow the OS theme while no explicit choice is saved, so the canvas keeps pace.
     matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-      if (!document.documentElement.dataset.theme) atlas.applyTheme();
+      if (!document.documentElement.dataset.theme) { syncThemeToggle(); atlas.applyTheme(); }
     });
+    syncThemeToggle();
     await refreshHistory();
     route();
   }
