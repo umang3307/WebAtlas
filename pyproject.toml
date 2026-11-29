@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "webatlas"
-version = "2.0.0a1"
+version = "2.0.0"
 description = "Self-hosted crawler that maps every public document on a website."
 readme = "README.md"
 requires-python = ">=3.11.5"   # 3.10 is end-of-life (Oct 2026); soupsieve>=4 needs 3.11.5+
