@@ -17,7 +17,9 @@ def _wait(client, scan_id, key=None, timeout=60):
     while time.time() < end:
         data = client.get(f"/api/scans/{scan_id}").get_json()
         state = data[key]["status"] if key else data["status"]
-        if state not in ("running", "", None, "idle", "pending"):
+        # Wait for a finished state, not merely "not running": right after a job is started its
+        # status can still read "none" until the worker thread records "running".
+        if state in ("done", "stopped", "error"):
             return data
         time.sleep(0.05)
     raise AssertionError(f"{key or 'scan'} did not finish")
