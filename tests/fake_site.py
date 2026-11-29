@@ -57,7 +57,8 @@ class FakeSite:
                 '<a href="https://other.test/page">Partner</a>'
                 '<a href="https://cdn.test/files/brochure.pdf">Brochure 2025</a>'
                 '<a href="/old-notices">Old notices</a> <a href="/flaky">Results</a>'
-                '<a href="#top">Top</a> <a href="javascript:void(0)">JS</a>',
+                '<a href="#top">Top</a> <a href="javascript:void(0)">JS</a>'
+                "<script>fetch('/api/v1/notices?limit=5')</script>",
                 title="Fake College"),
             "http://college.test/notices": html(
                 '<a href="/notices/circular-2024.pdf">Fee circular 2024</a>'

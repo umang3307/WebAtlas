@@ -333,10 +333,11 @@ class Crawler:
                 self.sink.security(finding)
         if cfg.recon:
             html = response.body[:RECON_HTML_LIMIT].decode(response.charset or "utf-8", "replace")
-            for item in fingerprint(final, response.headers, html):
-                self.sink.recon(item)
-            for item in extract_endpoints(final, html):
-                self.sink.recon(item)
+            # (Not `item`: that's the queue item this page came from, used again just below.)
+            for rec in fingerprint(final, response.headers, html):
+                self.sink.recon(rec)
+            for rec in extract_endpoints(final, html):
+                self.sink.recon(rec)
         self._emit("page", url=final, depth=item.depth, title=title, links=len(links), found_on=item.source_page,
                    documents=docs_here, pages_done=self.result.pages_count, max_pages=cfg.max_pages)
 
