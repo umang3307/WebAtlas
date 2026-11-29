@@ -1322,6 +1322,12 @@
     try { info = await api("/api/info"); } catch (e) { toast(e.message); }
     try { aiInfo = await api("/api/ai"); } catch (e) { /* AI is optional; panel shows offline mode */ }
     $("version").textContent = info.version ? `v${info.version}` : "";
+    if (info.demo_url) {
+      // `webatlas demo`: the sample site is served from memory, so say so and pre-fill it.
+      $("version").after(el("span", { class: "demo-pill", text: "Demo",
+        title: "Scanning a built-in sample site from memory. Nothing leaves this machine." }));
+      if (!$("urlInput").value) $("urlInput").value = info.demo_url;
+    }
     initSettings();
     initTabs();
     bind();
