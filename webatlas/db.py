@@ -92,6 +92,8 @@ class Scan(Base):
     # Active probing (Phase 7): opt-in, intrusive checks for sensitive paths.
     active_status: Mapped[str] = mapped_column(String(16), default="none")  # none|running|done|error
     active_error: Mapped[str] = mapped_column(Text, default="")
+    # Self-healing diagnosis of a nearly-empty crawl (JSON {reason, detail, suggestion}).
+    diagnosis: Mapped[str] = mapped_column(Text, default="")
 
 
 class PageRow(Base):
@@ -581,6 +583,7 @@ def _scan_dict(row) -> dict:
     d["settings"] = json.loads(d["settings"] or "{}")
     d["doc_types"] = json.loads(d["doc_types"] or "{}")
     d["severity_counts"] = json.loads(d.get("severity_counts") or "{}")
+    d["diagnosis"] = json.loads(d["diagnosis"]) if d.get("diagnosis") else None
     return d
 
 

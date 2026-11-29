@@ -121,6 +121,10 @@ your host with `-e WEBATLAS_LLM_URL=http://host.docker.internal:11434/v1`, or en
   private keys, `server-status`, `phpinfo` — and reports what's actually there. It is **off by default and
   gated on an explicit "I own this target" confirmation**, rate-limited, and uses a soft-404 baseline plus
   content signatures to keep false positives low. Nothing runs without the confirmation.
+- **Self-healing** — when a crawl comes back nearly empty, WebAtlas diagnoses why from the start page's
+  signals and tells you what to do: a JavaScript-rendered site with no links in its HTML, a start URL
+  blocked by robots.txt or returning an error, links that all point off-scope, and so on. (It already
+  re-fetches link-poor pages in a real browser on its own when rendering is available.)
 - **Ask AI** (the *Ask AI* tab on an analysed scan) builds a searchable index of the documents' text and
   answers questions about them with citations back to the source files. It also labels each document with a
   category and one-line summary. It is **local-first**: with [Ollama](https://ollama.com) (or any
@@ -234,7 +238,7 @@ keep it that way when crawling sites you don't own.
 - [x] **Shipping:** Docker + Docker Compose, deployment docs, MIT license
 - [ ] **Shipping (later):** benchmarks, demo
 - [x] **Active testing (opt-in):** probes for sensitive exposed paths (.git/.env/backups/status), off by default and gated on an explicit ownership confirmation
-- [ ] **Smart self-healing crawls:** diagnose a nearly-empty crawl and adapt
+- [x] **Smart self-healing crawls:** diagnose a nearly-empty crawl and suggest a fix (JS-heavy, robots-blocked, bad seed, off-scope links)
 - [ ] **Optimization pass** and a GUI revamp (light/dark, full CLI parity)
 - [ ] **Later (opt-in):** active "I own this target" testing, behind an off-by-default flag
 

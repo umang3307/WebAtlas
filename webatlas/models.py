@@ -55,6 +55,13 @@ class CrawlResult:
     skipped_by_robots: list[str] = field(default_factory=list)
     security: list = field(default_factory=list)   # deduplicated passive security findings (_Rec)
     recon: list = field(default_factory=list)       # deduplicated recon items (tech, endpoints)
+    # Signals from the seed page, used to diagnose a nearly-empty crawl (self-healing).
+    seed_status: int = 0
+    seed_links: int = 0
+    seed_inscope_links: int = 0
+    seed_rendered: bool = False
+    seed_error: str = ""
+    diagnosis: dict | None = None     # {reason, detail, suggestion} when the crawl came back nearly empty
     pages_count: int = 0
     documents_count: int = 0
     failures_count: int = 0

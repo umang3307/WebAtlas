@@ -11,6 +11,7 @@ row it has; the server returns rows with a greater id. For the activity feed it'
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import threading
 import time
@@ -297,6 +298,7 @@ class ScanManager:
 
     def _run(self, job: ScanJob, sink: DbSink, resume: bool) -> None:
         error = ""
+        diagnosis = ""
         try:
             resume_state = self.db.resume_state(job.id) if resume else None
             # Keep the scan row's counters current on every flush, so an interrupted scan
@@ -306,6 +308,8 @@ class ScanManager:
             result = asyncio.run(job.crawler.crawl(job.seeds, resume=resume_state))
             status = "stopped" if result.stopped_early == "stopped by user" else "done"
             stopped_early = result.stopped_early
+            if result.diagnosis:
+                diagnosis = json.dumps(result.diagnosis)
         except Exception as exc:
             status, error, stopped_early = "error", f"{type(exc).__name__}: {exc}", ""
             log.exception("scan %s failed", job.id)
@@ -314,7 +318,7 @@ class ScanManager:
         # only once its rows and counters are saved, so a reload can't catch it half-written.
         try:
             final = {**job.counters(), "status": status, "error": error, "stopped_early": stopped_early,
-                     "finished_at": _now()}
+                     "diagnosis": diagnosis, "finished_at": _now()}
             sink.flush(**final)
         except Exception as exc:
             error = (error + "; " if error else "") + f"results could not be saved: {exc}"
@@ -668,6 +672,7 @@ class ScanManager:
                 "error": arow["active_error"] if arow else "",
                 "running": active_job is not None and active_job.status == "running",
             },
+            "diagnosis": arow.get("diagnosis") if arow else None,
             "events": events, "events_total": events_total,
             "documents": docs, "pages": pages, "issues": issues, "findings": findings,
         }

@@ -159,6 +159,14 @@
         </figure>
 
         <div class="results" id="results" hidden>
+          <div class="diagnosis-banner" id="diagnosisBanner" role="status" hidden>
+            <span class="diagnosis-icon" aria-hidden="true">!</span>
+            <div class="diagnosis-text">
+              <strong id="diagnosisDetail"></strong>
+              <span id="diagnosisSuggestion"></span>
+            </div>
+          </div>
+
           <div class="tabs" role="tablist" aria-label="Result views">
             <button role="tab" id="tab-documents" aria-controls="panel-documents" aria-selected="true">
               Documents <span class="count" id="countDocs">0</span></button>

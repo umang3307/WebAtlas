@@ -50,6 +50,9 @@ class CrawlConfig:
     # headers and HTML. Non-intrusive (no extra requests), on by default.
     recon: bool = True
 
+    # Self-healing: when a crawl comes back nearly empty, diagnose why and suggest a fix.
+    self_heal: bool = True
+
     # JavaScript fallback (needs the optional "render" extra + `playwright install chromium`).
     render_js: bool = False
     render_min_links: int = 3   # re-render a page with a browser if it has fewer links than this
