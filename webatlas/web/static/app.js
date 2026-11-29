@@ -17,7 +17,7 @@
   const LIFTABLE = ["max_depth", "max_pages", "max_minutes", "max_doc_checks"];
   const NUMBER_FIELDS = ["max_depth", "max_pages", "max_minutes", "max_doc_checks", "per_host_delay", "concurrency"];
   const BOOL_FIELDS = ["use_sitemaps", "include_subdomains", "include_offsite_documents", "download_documents",
-    "render_js"];
+    "render_js", "respect_robots", "passive_scan", "recon", "self_heal"];
   // How each document was confirmed (see webatlas/detect.py).
   const DETECTED = {
     "content-type": "Content type",
@@ -1225,6 +1225,7 @@
     $("sectionsAll").addEventListener("click", () => $("sectionsList").querySelectorAll("input").forEach((i) => { i.checked = true; }));
     $("sectionsNone").addEventListener("click", () => $("sectionsList").querySelectorAll("input").forEach((i) => { i.checked = false; }));
     $("newScanBtn").addEventListener("click", () => { location.hash = "#/"; $("urlInput").focus(); });
+    $("themeToggle").addEventListener("click", toggleTheme);
     $("stopBtn").addEventListener("click", onStop);
     $("resumeBtn").addEventListener("click", onResume);
     $("analyzeBtn").addEventListener("click", onAnalyze);
@@ -1270,6 +1271,18 @@
     setInterval(refreshHistory, 60000);
   }
 
+  const THEME_KEY = "webatlas.theme";
+  function currentTheme() {
+    return document.documentElement.dataset.theme
+      || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  }
+  function toggleTheme() {
+    const next = currentTheme() === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem(THEME_KEY, next); } catch (e) { /* ignore */ }
+    atlas.applyTheme();
+  }
+
   async function init() {
     try { info = await api("/api/info"); } catch (e) { toast(e.message); }
     try { aiInfo = await api("/api/ai"); } catch (e) { /* AI is optional; panel shows offline mode */ }
@@ -1277,6 +1290,10 @@
     initSettings();
     initTabs();
     bind();
+    // Follow the OS theme while no explicit choice is saved, so the canvas keeps pace.
+    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+      if (!document.documentElement.dataset.theme) atlas.applyTheme();
+    });
     await refreshHistory();
     route();
   }

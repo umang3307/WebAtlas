@@ -60,7 +60,7 @@ SETTING_LIMITS: dict[str, tuple[type, float, float]] = {
 # they protect the target site, not the user's time.
 LIFTABLE = ("max_depth", "max_pages", "max_duration", "max_doc_checks")
 BOOL_SETTINGS = ("use_sitemaps", "include_subdomains", "include_offsite_documents", "render_js",
-                 "download_documents")
+                 "download_documents", "respect_robots", "passive_scan", "recon", "self_heal")
 
 
 def _now() -> str:
