@@ -116,6 +116,11 @@ your host with `-e WEBATLAS_LLM_URL=http://host.docker.internal:11434/v1`, or en
   [Wayback Machine](https://web.archive.org). This is the one recon feature that makes outbound
   requests — to those public services, never to the target — so it is **opt-in**: you trigger it, and
   it runs as a background job that fills in the Recon tab.
+- **Active probing** (opt-in, in the *Security* tab or `--active --i-own-this-target`) is the one intrusive
+  feature: it requests sensitive paths a site doesn't link to — exposed `.git`/`.env`, backups, SQL dumps,
+  private keys, `server-status`, `phpinfo` — and reports what's actually there. It is **off by default and
+  gated on an explicit "I own this target" confirmation**, rate-limited, and uses a soft-404 baseline plus
+  content signatures to keep false positives low. Nothing runs without the confirmation.
 - **Ask AI** (the *Ask AI* tab on an analysed scan) builds a searchable index of the documents' text and
   answers questions about them with citations back to the source files. It also labels each document with a
   category and one-line summary. It is **local-first**: with [Ollama](https://ollama.com) (or any
@@ -228,7 +233,9 @@ keep it that way when crawling sites you don't own.
 - [x] **Phase 6:** extra reconnaissance — technology fingerprinting, endpoint extraction, and OSINT (crt.sh subdomains, Wayback URLs)
 - [x] **Shipping:** Docker + Docker Compose, deployment docs, MIT license
 - [ ] **Shipping (later):** benchmarks, demo
-- [ ] **Later (opt-in):** active "I own this target" testing, behind an off-by-default flag; smart self-healing crawls
+- [x] **Active testing (opt-in):** probes for sensitive exposed paths (.git/.env/backups/status), off by default and gated on an explicit ownership confirmation
+- [ ] **Smart self-healing crawls:** diagnose a nearly-empty crawl and adapt
+- [ ] **Optimization pass** and a GUI revamp (light/dark, full CLI parity)
 - [ ] **Later (opt-in):** active "I own this target" testing, behind an off-by-default flag
 
 ## History
