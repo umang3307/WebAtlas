@@ -185,6 +185,8 @@ a:hover { color: var(--sea-deep); }
   line-height: 1.1;
 }
 .version { font-size: var(--step--1); color: var(--side-soft); }
+.demo-pill { font-size: .66rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--side-soft); border: 1px solid var(--side-rule); border-radius: 999px; padding: 0 .5em; line-height: 1.6; }
 .new-scan { justify-content: flex-start; color: var(--side-ink); border: 1px solid var(--side-rule); }
 .new-scan:hover { background: var(--side-hover); color: var(--side-ink); }
 .side-heading {
@@ -588,7 +590,7 @@ a.cell-url:hover, a.cell-src:hover { color: var(--sea); text-decoration: underli
 .active-status { color: var(--ink-soft); }
 .active-status.error { color: var(--red, #b42318); }
 .src-tag { font-size: var(--step--2); color: var(--amber-ink); border: 1px solid var(--rule);
-  border-radius: 3px; padding: 0 .3rem; margin-left: .4rem; }
+  border-radius: 3px; padding: 0 .3rem; margin: 0 .4rem; }
 
 /* self-healing diagnosis banner */
 .diagnosis-banner { display: flex; gap: .6rem; align-items: flex-start; margin: 0 0 .75rem;

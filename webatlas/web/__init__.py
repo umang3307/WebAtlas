@@ -61,6 +61,7 @@ def create_app(
     extra_hosts: set[str] | None = None,
     llm_client=None,
     osint_transport=None,
+    demo_url: str | None = None,
 ) -> Flask:
     if allow_private is None:
         allow_private = os.environ.get("WEBATLAS_ALLOW_PRIVATE") == "1"
@@ -128,6 +129,7 @@ def create_app(
             "version": __version__,
             "render_available": importlib.util.find_spec("playwright") is not None,
             "allow_private": allow_private,
+            "demo_url": demo_url,   # set only by `webatlas demo` (the built-in sample site)
             "defaults": {k: getattr(CrawlConfig, k) for k in (
                 "max_depth", "max_pages", "max_doc_checks", "concurrency", "per_host_delay",
                 "use_sitemaps", "include_subdomains", "include_offsite_documents", "render_js",
