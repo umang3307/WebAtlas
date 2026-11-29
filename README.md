@@ -6,12 +6,14 @@ Point it at a college, school or company site. WebAtlas reads its `robots.txt` a
 site breadth-first, and records every PDF, Word, Excel, PowerPoint and archive file it links to, with the
 page it was found on. No paid APIs, no API keys.
 
-> **Status: v2 in progress.** This branch replaces the Bright Data hackathon version with a crawler
-> WebAtlas owns end to end. See the [roadmap](#roadmap) for what's next.
+> **Status: v2, feature-complete.** A crawler WebAtlas owns end to end (replacing the Bright Data
+> hackathon version), with document analysis, a local-first AI layer, passive and opt-in active
+> security checks, reconnaissance, and a scan console in light and dark. Try it offline in one
+> command: `webatlas demo`.
 
 ---
 
-## What's new in v2 (Phase 1)
+## What's new in v2
 
 | | v1 (hackathon) | v2 |
 |---|---|---|
@@ -21,8 +23,9 @@ page it was found on. No paid APIs, no API keys.
 | Spotting documents | File extension only | Extension, `Content-Type`, `Content-Disposition` and magic bytes |
 | JavaScript sites | Handled by Bright Data | Optional headless-browser fallback (Playwright) |
 | Security | User URL passed to a shell command | SSRF guard on every request and redirect, no shell calls, UI output escaped |
-| Interfaces | Web UI | Scan console with a live site map, history and export, plus a `webatlas` CLI |
-| Tests | None | 157 tests against a fake website (no network needed), plus a live-site workflow |
+| Interfaces | Web UI | Scan console (light and dark) with a live site map, history and export, plus a `webatlas` CLI with the same options |
+| Analysis | None | Document leak analysis, local-first AI Q&A, passive security checks, recon and OSINT, opt-in active probing |
+| Tests | None | 301 tests against fake websites (no network needed), plus a live-site workflow |
 
 ## How it works
 
@@ -58,6 +61,17 @@ webatlas ui
 
 That opens the scan console at `http://127.0.0.1:5000`. Requires Python 3.11.5 or newer.
 
+### Try it without scanning anyone: `webatlas demo`
+
+```bash
+webatlas demo
+```
+
+Opens the console on a built-in sample website (a fictional college on the reserved `.example`
+domain) served entirely from memory — **nothing is sent over the network**. Every feature works
+against it: the crawl and live map, document analysis, Ask AI, security findings, recon, OSINT and
+the opt-in active probe. It's the quickest way to see what WebAtlas does, or to show it to someone.
+
 For a verified install, where every dependency is pinned and checked against a known hash, use the lock file:
 
 ```bash
@@ -71,7 +85,7 @@ pip install --no-deps -e .
 docker compose up --build        # then open http://127.0.0.1:5000
 ```
 
-or without Compose:
+or without Compose (add `webatlas demo --no-open` at the end to run the offline demo instead):
 
 ```bash
 docker build -t webatlas .
@@ -83,12 +97,19 @@ Scan history is kept in the `webatlas-data` volume. For the optional AI layer, p
 your host with `-e WEBATLAS_LLM_URL=http://host.docker.internal:11434/v1`, or enable the bundled
 `ollama` service in `docker-compose.yml`.
 
-![WebAtlas scan console](docs/console.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/console-dark.png">
+  <img alt="The WebAtlas scan console: a live map of the site beside its documents and security findings" src="docs/console-light.png">
+</picture>
 
 ### The scan console
 
+- **Light or dark.** The sun/moon button in the sidebar switches theme; it follows your system setting
+  until you choose, and remembers your choice.
 - **Start a scan** from an address, or click **Choose sections…** to pick which parts of the site to start from.
 - **Pick a size:** Quick, Standard or Deep, or adjust depth, page limit, time limit, request delay and more.
+  Every command-line option is in the form too — sitemap, subdomains, off-site documents, downloading,
+  browser rendering, robots.txt, passive scan, recon and crawl diagnosis.
   Tick **No limit** on depth, pages, time or file confirmation for a full crawl; the console warns you
   first, and Stop always keeps what was found.
 - **Watch it live.** The map places the start page at the centre and pages on rings by link depth, one slice per
@@ -104,8 +125,7 @@ your host with `-e WEBATLAS_LLM_URL=http://host.docker.internal:11434/v1`, or en
   no extra requests, nothing intrusive — for weak or missing security headers (HSTS, CSP, X-Content-Type-Options,
   clickjacking protection, Referrer-Policy), insecure cookie flags, server/version disclosure, pages served over
   HTTP, directory listings, forms that submit over HTTP, and mixed content. Findings are deduplicated per host
-  with a count ("no CSP on 240 pages"). It's on by default and sends no requests of its own; active probing is
-  left to a later, opt-in phase.
+  with a count ("no CSP on 240 pages"). It's on by default and sends no requests of its own.
 - **Passive reconnaissance** (the *Recon* tab) reads the pages already crawled — no extra requests — to
   **fingerprint technologies** (server, language, framework, CMS, JS libraries, analytics, CDN, e-commerce,
   with versions when a header or tag exposes one) and to **extract endpoint paths** (API routes and app URLs
@@ -119,8 +139,9 @@ your host with `-e WEBATLAS_LLM_URL=http://host.docker.internal:11434/v1`, or en
 - **Active probing** (opt-in, in the *Security* tab or `--active --i-own-this-target`) is the one intrusive
   feature: it requests sensitive paths a site doesn't link to — exposed `.git`/`.env`, backups, SQL dumps,
   private keys, `server-status`, `phpinfo` — and reports what's actually there. It is **off by default and
-  gated on an explicit "I own this target" confirmation**, rate-limited, and uses a soft-404 baseline plus
-  content signatures to keep false positives low. Nothing runs without the confirmation.
+  gated on an explicit "I own this target" confirmation**, rate-limited, never follows a redirect to another
+  host, and requires a content signature for every hit (with "not found" baselines learnt per kind of path)
+  to keep false positives low. Nothing runs without the confirmation.
 - **Self-healing** — when a crawl comes back nearly empty, WebAtlas diagnoses why from the start page's
   signals and tells you what to do: a JavaScript-rendered site with no links in its HTML, a start URL
   blocked by robots.txt or returning an error, links that all point off-scope, and so on. (It already
@@ -145,9 +166,22 @@ sites strictly as text.
 webatlas crawl https://www.example.edu --depth 2 --max-pages 200 --max-time 300 --out results.json
 ```
 
-Useful options: `--analyze` (download the documents found and flag what they leak), `--download` (hash
-documents with SHA-256 and drop duplicates), `--render` (headless browser for JavaScript-only pages),
-`--no-sitemap`, `--no-subdomains`, `--delay 1.0`, `--doc-checks 500`. Run `webatlas crawl --help` for all.
+Useful options:
+
+| Option | What it does |
+|---|---|
+| `--analyze` | download the documents found and flag what they leak |
+| `--classify` | label each analysed document with an AI category and summary (implies `--analyze`) |
+| `--osint` | look up subdomains (crt.sh) and archived URLs (Wayback) — queries those public services |
+| `--active --i-own-this-target` | opt-in active probe for exposed sensitive paths |
+| `--download` | hash documents with SHA-256 and drop duplicates |
+| `--render` | headless browser for JavaScript-only pages |
+| `--no-sitemap`, `--no-subdomains`, `--no-offsite-documents` | narrow what is crawled |
+| `--no-passive`, `--no-recon`, `--no-diagnose` | skip the passive checks, recon or the empty-crawl diagnosis |
+| `--no-robots` | ignore robots.txt — only for sites you own or may test |
+| `--delay 1.0`, `--concurrency 4`, `--doc-checks 500` | politeness and limits |
+
+Run `webatlas crawl --help` for all of them, and `webatlas demo` for the offline demo.
 
 ### Limits
 
@@ -199,6 +233,15 @@ playwright install chromium
 webatlas crawl https://www.example.edu --render
 ```
 
+## Performance
+
+WebAtlas processes about 150 pages per second and 550 documents per second on a small 2-vCPU
+machine, with flat throughput from 250 to 2,500 pages and under 100 MB of memory — so a real crawl is
+always bound by its politeness delay and the site, not by WebAtlas. The console stays light: static
+files are cached, the font is preloaded, polling stops when nothing is running, and tables only
+re-render when their data changes. See [docs/benchmarks.md](docs/benchmarks.md) and run
+`python scripts/benchmark.py` to measure your own machine.
+
 ## Development
 
 ```bash
@@ -236,14 +279,18 @@ keep it that way when crawling sites you don't own.
 - [x] **Phase 5:** passive vulnerability scanning — security headers, cookies, disclosure, transport, mixed content (non-intrusive)
 - [x] **Phase 6:** extra reconnaissance — technology fingerprinting, endpoint extraction, and OSINT (crt.sh subdomains, Wayback URLs)
 - [x] **Shipping:** Docker + Docker Compose, deployment docs, MIT license
-- [ ] **Shipping (later):** benchmarks, demo
-- [x] **Active testing (opt-in):** probes for sensitive exposed paths (.git/.env/backups/status), off by default and gated on an explicit ownership confirmation
-- [x] **Smart self-healing crawls:** diagnose a nearly-empty crawl and suggest a fix (JS-heavy, robots-blocked, bad seed, off-scope links)
-- [ ] **Optimization pass** and a GUI revamp (light/dark, full CLI parity)
-- [ ] **Later (opt-in):** active "I own this target" testing, behind an off-by-default flag
+- [x] **Phase 7 — active testing (opt-in):** probes for sensitive exposed paths (.git/.env/backups/status), off by default and gated on an explicit "I own this target" confirmation
+- [x] **Phase 8 — self-healing crawls:** diagnose a nearly-empty crawl and suggest a fix (JS-heavy, robots-blocked, bad seed, off-scope links)
+- [x] **GUI revamp:** light and dark themes, full CLI parity in the scan form, motion and loading states
+- [x] **Optimization pass:** static caching, font preload, render de-duplication
+- [x] **Shipping:** offline demo (`webatlas demo`), benchmarks, screenshots
+
+Each phase was followed by a quality review covering security, correctness, performance and
+generated-code gaps, not just bugs.
 
 ## History
 
 v1 was built in August 2026 for [Into the Scrape-Verse](https://www.wemakedevs.org/hackathons/scrape-verse),
 the Bright Data Scraper Studio hackathon, by team **Sunflowers** (Umang Agarwal and Aashvi Pandey). It used
-Bright Data's automated collectors and their heal API. That version is preserved on the `main` branch.
+Bright Data's automated collectors and their heal API. That version is preserved in the history at
+commit [`de847b5`](https://github.com/umang3307/WebAtlas/tree/de847b5465a0db91e16216140d0c986f52950f6f).
