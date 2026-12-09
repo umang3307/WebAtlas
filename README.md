@@ -287,10 +287,3 @@ keep it that way when crawling sites you don't own.
 
 Each phase was followed by a quality review covering security, correctness, performance and
 generated-code gaps, not just bugs.
-
-## History
-
-v1 was built in August 2026 for [Into the Scrape-Verse](https://www.wemakedevs.org/hackathons/scrape-verse),
-the Bright Data Scraper Studio hackathon, by team **Sunflowers** (Umang Agarwal and Aashvi Pandey). It used
-Bright Data's automated collectors and their heal API. That version is preserved in the history at
-commit [`de847b5`](https://github.com/umang3307/WebAtlas/tree/de847b5465a0db91e16216140d0c986f52950f6f).
