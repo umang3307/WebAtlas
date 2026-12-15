@@ -225,6 +225,51 @@ The index is built from the text analysis already extracted, so **analyse a scan
 Documents' text is sent to whichever model you configure; with the default local Ollama it never leaves
 your computer.
 
+### How retrieval works (the R in RAG)
+
+When you ask a question, WebAtlas retrieves the most relevant passages and (if a chat model is
+reachable) has the model answer from them with citations — classic retrieval-augmented generation.
+The pieces:
+
+- **Chunking** (`webatlas/ai/chunk.py`): structure-aware, not fixed-size. Text is split on
+  paragraph boundaries first, then sentence boundaries for long paragraphs, then hard-wrapped only
+  as a last resort. Adjacent pieces are merged to a target of **~1,100 characters with 150
+  characters of overlap**, so each chunk reads as a coherent unit. Capped at 60 chunks per document.
+- **Embeddings** (`webatlas/ai/embeddings.py`): a configured embedding model when one is reachable,
+  otherwise a built-in **512-dimension offline hashing bag-of-words** (stop-words removed, a light
+  stemmer, blake2b hashing so vectors are identical across processes), L2-normalised and stored as
+  packed `float32` in SQLite.
+- **Ranking** (`webatlas/ai/rag.py`): the question is embedded the **same way the index was built**,
+  then scored against every chunk by **cosine similarity** (exact, not an approximate index — fine
+  for the few-thousand chunks one site yields). The top passages are returned; there is no second
+  re-ranking stage.
+- **No conversation memory** (yet): each question is answered independently against the index — there
+  is no multi-turn history, so a follow-up like *"and who signed it?"* won't resolve. The only
+  persistent state is the index itself. Multi-turn memory is a candidate for future work.
+
+### Evaluating retrieval quality
+
+Unit tests check that the pipeline runs; a separate eval checks that it retrieves the **right**
+document. A labelled golden set (`evals/golden_retrieval.py`) pairs twenty natural-language
+questions with the document that answers each, and the harness indexes the corpus with the real
+offline embedder and reports how often the correct document is retrieved:
+
+```bash
+python scripts/eval_retrieval.py --verbose
+```
+
+Current scores (deterministic — the offline embedder has no randomness):
+
+| Metric | Score |
+|--------|-------|
+| recall@1 | 85% |
+| recall@5 | 95% |
+| MRR | 0.908 |
+
+`tests/test_eval_retrieval.py` enforces a floor on these, so a change that regresses chunking,
+embeddings or ranking fails CI. The questions are paraphrased rather than copied from the documents,
+so the eval measures retrieval rather than string matching.
+
 ### JavaScript-heavy sites (optional)
 
 ```bash
@@ -284,6 +329,8 @@ keep it that way when crawling sites you don't own.
 - [x] **GUI revamp:** light and dark themes, full CLI parity in the scan form, motion and loading states
 - [x] **Optimization pass:** static caching, font preload, render de-duplication
 - [x] **Shipping:** offline demo (`webatlas demo`), benchmarks, screenshots
+- [x] **Retrieval eval:** a labelled golden set and a CI-enforced recall@5 floor for Q&A (`scripts/eval_retrieval.py`)
+- [ ] **Later:** multi-turn memory for *Ask AI* (follow-up questions), and LLM-graded answer quality on top of the retrieval eval
 
 Each phase was followed by a quality review covering security, correctness, performance and
 generated-code gaps, not just bugs.
